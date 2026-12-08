@@ -96,21 +96,27 @@ public class ShellEndpoint extends Endpoint {
 		WebShells shells = (WebShells) context.getAttribute(FshWebListener.SHELLS);
 		ws.setMaxBinaryMessageBufferSize(64 * 1024);
 		ws.setMaxTextMessageBufferSize(4 * 1024);
-		WebShell s = new WebShell(user.toString(), new WebShell.Sink() {
-			@Override
-			public void send(byte[] data) throws IOException {
-				synchronized (ws) {
-					if( ws.isOpen() ) {
-						ws.getBasicRemote().sendBinary(java.nio.ByteBuffer.wrap(data));
+		WebShell s;
+		try {
+			s = new WebShell(user.toString(), new WebShell.Sink() {
+				@Override
+				public void send(byte[] data) throws IOException {
+					synchronized (ws) {
+						if( ws.isOpen() ) {
+							ws.getBasicRemote().sendBinary(java.nio.ByteBuffer.wrap(data));
+						}
 					}
 				}
-			}
 
-			@Override
-			public void ended() {
-				close(ws, CloseReason.CloseCodes.NORMAL_CLOSURE, "the shell ended");
-			}
-		});
+				@Override
+				public void ended() {
+					close(ws, CloseReason.CloseCodes.NORMAL_CLOSURE, "the shell ended");
+				}
+			});
+		} catch (IOException e) {
+			close(ws, CloseReason.CloseCodes.UNEXPECTED_CONDITION, "can't start the shell");
+			return;
+		}
 		if( shells == null || !shells.add(sessionId.toString(), s) ) {
 			s.close();
 			close(ws, CloseReason.CloseCodes.TRY_AGAIN_LATER, "too many shells");

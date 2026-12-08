@@ -1,0 +1,362 @@
+package us.bringardner.parley.fsh.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.apache.catalina.Context;
+import org.apache.catalina.startup.Tomcat;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import jakarta.websocket.ClientEndpointConfig;
+import jakarta.websocket.CloseReason;
+import jakarta.websocket.ContainerProvider;
+import jakarta.websocket.Endpoint;
+import jakarta.websocket.EndpointConfig;
+import jakarta.websocket.MessageHandler;
+import jakarta.websocket.Session;
+import jakarta.websocket.WebSocketContainer;
+
+import us.bringardner.parley.iam.ParleyPrincipal;
+import us.bringardner.parley.iam.permission.BasicParleyPermission;
+import us.bringardner.parley.iam.registry.BasicUserRegistry;
+
+/**
+ * The web application in an embedded Tomcat: logins, the WebSocket's checks, and a shell on it.
+ */
+public class TestFshWeb {
+
+	static {
+		// the tests send an Origin header
+		System.setProperty("sun.net.http.allowRestrictedHeaders", "true");
+	}
+
+	private Tomcat tomcat;
+	private Path base;
+	private int port;
+	private WebSocketContainer container;
+	private final java.util.List<Session> open = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+	@BeforeEach
+	void start() throws Exception {
+		BasicUserRegistry registry = new BasicUserRegistry(1000);
+		ParleyPrincipal ann = registry.createUser("ann");
+		registry.setPassword(ann, "secret".toCharArray());
+		registry.grant(ann, new BasicParleyPermission("shell", null));
+		ParleyPrincipal bob = registry.createUser("bob");
+		registry.setPassword(bob, "secret".toCharArray());
+
+		base = Files.createTempDirectory("fshweb");
+		tomcat = new Tomcat();
+		tomcat.setBaseDir(base.toString());
+		tomcat.setPort(0);
+		tomcat.getConnector();
+		Context ctx = tomcat.addContext("", base.toString());
+		ctx.getServletContext().setAttribute(FshWebListener.REGISTRY, registry);
+		ctx.addApplicationListener("org.apache.tomcat.websocket.server.WsContextListener");
+		ctx.addApplicationListener(FshWebListener.class.getName());
+		Tomcat.addServlet(ctx, "auth", new AuthServlet());
+		ctx.addServletMappingDecoded("/api/*", "auth");
+		// (as in a real Tomcat: the WebSocket filter only runs for a request a servlet is mapped for)
+		Tomcat.addServlet(ctx, "default", new org.apache.catalina.servlets.DefaultServlet());
+		ctx.addServletMappingDecoded("/", "default");
+		tomcat.start();
+		port = tomcat.getConnector().getLocalPort();
+		container = ContainerProvider.getWebSocketContainer();
+	}
+
+	@AfterEach
+	void stop() throws Exception {
+		for(Session s : open) {
+			try {
+				s.close();
+			} catch (IOException e) {
+				// gone
+			}
+		}
+		tomcat.stop();
+		tomcat.destroy();
+		try (var walk = Files.walk(base)) {
+			walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+		}
+	}
+
+	/** status and the session cookie, body */
+	private static final class Reply {
+		int status;
+		String cookie;
+		String body;
+	}
+
+	private Reply post(String path, String form, Map<String, String> headers) throws IOException {
+		HttpURLConnection c = (HttpURLConnection) new URL("http://localhost:" + port + path).openConnection();
+		c.setRequestMethod("POST");
+		c.setDoOutput(true);
+		c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+		for(Map.Entry<String, String> h : headers.entrySet()) {
+			c.setRequestProperty(h.getKey(), h.getValue());
+		}
+		try (OutputStream out = c.getOutputStream()) {
+			out.write(form.getBytes(StandardCharsets.UTF_8));
+		}
+		return read(c);
+	}
+
+	private Reply get(String path, String cookie) throws IOException {
+		HttpURLConnection c = (HttpURLConnection) new URL("http://localhost:" + port + path).openConnection();
+		if( cookie != null ) {
+			c.setRequestProperty("Cookie", cookie);
+		}
+		return read(c);
+	}
+
+	private static Reply read(HttpURLConnection c) throws IOException {
+		Reply r = new Reply();
+		r.status = c.getResponseCode();
+		String set = c.getHeaderField("Set-Cookie");
+		if( set != null ) {
+			r.cookie = set.split(";")[0];
+		}
+		var in = r.status >= 400 ? c.getErrorStream() : c.getInputStream();
+		r.body = in == null ? "" : new String(in.readAllBytes(), StandardCharsets.UTF_8);
+		if( in != null ) {
+			in.close();
+		}
+		c.disconnect();
+		return r;
+	}
+
+	private Reply login(String name, String password) throws IOException {
+		return post("/api/login", "name=" + URLEncoder.encode(name, StandardCharsets.UTF_8) + "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8),
+				Map.of("X-Fsh-Web", "1"));
+	}
+
+	private static String csrf(Reply r) {
+		Matcher m = Pattern.compile("\"csrf\":\"([^\"]+)\"").matcher(r.body);
+		assertTrue(m.find(), r.body);
+		return m.group(1);
+	}
+
+	/** what a shell's WebSocket sent us */
+	private final class Terminal extends Endpoint {
+		final StringBuilder text = new StringBuilder();
+		final CountDownLatch closed = new CountDownLatch(1);
+		volatile CloseReason reason;
+		volatile Session session;
+
+		@Override
+		public void onOpen(Session s, EndpointConfig config) {
+			session = s;
+			open.add(s);
+			s.addMessageHandler(ByteBuffer.class, new MessageHandler.Whole<ByteBuffer>() {
+				@Override
+				public void onMessage(ByteBuffer b) {
+					byte[] data = new byte[b.remaining()];
+					b.get(data);
+					synchronized (text) {
+						text.append(new String(data, StandardCharsets.UTF_8));
+						text.notifyAll();
+					}
+				}
+			});
+		}
+
+		@Override
+		public void onClose(Session s, CloseReason r) {
+			reason = r;
+			closed.countDown();
+		}
+
+		void type(String s) throws IOException {
+			session.getBasicRemote().sendBinary(ByteBuffer.wrap(s.getBytes(StandardCharsets.UTF_8)));
+		}
+
+		/** wait until the output holds this */
+		boolean waitFor(String what) throws InterruptedException {
+			long end = System.currentTimeMillis() + 10_000;
+			synchronized (text) {
+				while( text.indexOf(what) < 0 ) {
+					long left = end - System.currentTimeMillis();
+					if( left <= 0 ) {
+						return false;
+					}
+					text.wait(left);
+				}
+			}
+			return true;
+		}
+
+		String output() {
+			synchronized (text) {
+				return text.toString();
+			}
+		}
+	}
+
+	private Terminal connect(String cookie, String csrf, String origin) throws Exception {
+		Terminal t = new Terminal();
+		ClientEndpointConfig cfg = ClientEndpointConfig.Builder.create().configurator(new ClientEndpointConfig.Configurator() {
+			@Override
+			public void beforeRequest(Map<String, List<String>> headers) {
+				if( cookie != null ) {
+					headers.put("Cookie", List.of(cookie));
+				}
+				if( origin != null ) {
+					headers.put("Origin", List.of(origin));
+				}
+			}
+		}).build();
+		container.connectToServer(t, cfg, URI.create("ws://localhost:" + port + "/ws/shell" + (csrf == null ? "" : "?csrf=" + csrf)));
+		return t;
+	}
+
+	private Terminal shell() throws Exception {
+		Reply r = login("ann", "secret");
+		assertEquals(200, r.status, r.body);
+		Terminal t = connect(r.cookie, csrf(r), "http://localhost:" + port);
+		assertTrue(t.waitFor("$"), "a prompt: " + t.output());
+		return t;
+	}
+
+	@Test
+	void wrongPasswordAndNoShellPermissionAreRefusedTheSame() throws Exception {
+		Reply wrong = login("ann", "nope");
+		Reply noShell = login("bob", "secret");
+		Reply unknown = login("zed", "secret");
+		assertEquals(401, wrong.status);
+		assertEquals(401, noShell.status);
+		assertEquals(401, unknown.status);
+		assertEquals(wrong.body, noShell.body);
+		assertEquals(wrong.body, unknown.body);
+		assertFalse(wrong.body.contains("ann"));
+	}
+
+	@Test
+	void loginNeedsTheHeaderAndTheSameOrigin() throws Exception {
+		assertEquals(403, post("/api/login", "name=ann&password=secret", Map.of()).status);
+		assertEquals(403, post("/api/login", "name=ann&password=secret", Map.of("X-Fsh-Web", "1", "Origin", "http://evil.example")).status);
+	}
+
+	@Test
+	void sessionAndLogout() throws Exception {
+		assertTrue(get("/api/session", null).body.contains("\"loggedIn\":false"));
+		Reply r = login("ann", "secret");
+		assertEquals(200, r.status);
+		assertNotNull(r.cookie);
+		Reply s = get("/api/session", r.cookie);
+		assertTrue(s.body.contains("\"user\":\"ann\""), s.body);
+		// logout needs the token
+		assertEquals(403, post("/api/logout", "", Map.of("Cookie", r.cookie)).status);
+		assertEquals(200, post("/api/logout", "", Map.of("Cookie", r.cookie, "X-Fsh-Csrf", csrf(r))).status);
+		assertTrue(get("/api/session", r.cookie).body.contains("\"loggedIn\":false"));
+	}
+
+	@Test
+	void repeatedFailuresLockTheAddress() throws Exception {
+		for(int i = 0; i < 5; i++) {
+			assertEquals(401, login("ann", "bad" + i).status);
+		}
+		assertEquals(429, login("ann", "secret").status);
+	}
+
+	@Test
+	void socketWithoutLoginOrTokenIsClosed() throws Exception {
+		Terminal none = connect(null, "x", null);
+		assertTrue(none.closed.await(5, TimeUnit.SECONDS));
+		assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY, none.reason.getCloseCode());
+
+		Reply r = login("ann", "secret");
+		Terminal noToken = connect(r.cookie, null, null);
+		assertTrue(noToken.closed.await(5, TimeUnit.SECONDS));
+		assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY, noToken.reason.getCloseCode());
+
+		Terminal wrongToken = connect(r.cookie, "abc", null);
+		assertTrue(wrongToken.closed.await(5, TimeUnit.SECONDS));
+		assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY, wrongToken.reason.getCloseCode());
+
+		Terminal foreign = connect(r.cookie, csrf(r), "http://evil.example");
+		assertTrue(foreign.closed.await(5, TimeUnit.SECONDS));
+		assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY, foreign.reason.getCloseCode());
+	}
+
+	@Test
+	void aShellRunsCommands() throws Exception {
+		Terminal t = shell();
+		t.type("echo hello-$((40+2))\r");
+		assertTrue(t.waitFor("hello-42\r\n"), t.output());
+		t.type("mkdir work && cd work && pwd; echo at-$((1+1))\r");
+		assertTrue(t.waitFor("/work\r\n"), t.output());
+	}
+
+	@Test
+	void theServersFilesAreNotThere() throws Exception {
+		Terminal t = shell();
+		t.type("cat /etc/passwd; echo done-$((0+1))\r");
+		assertTrue(t.waitFor("done-1\r\n"), t.output());
+		assertFalse(t.output().contains("root:"), t.output());
+		t.type("echo $PATH-$HOME-$USER; echo done-$((1+1))\r");
+		assertTrue(t.waitFor("done-2\r\n"), t.output());
+		assertTrue(t.output().contains("-ann"), t.output());
+		t.type("connect local /disk; echo done-$((1+2))\r");
+		assertTrue(t.waitFor("done-3\r\n"), t.output());
+		assertTrue(t.output().contains("isn't available"), t.output());
+	}
+
+	@Test
+	void controlCStopsARunningCommand() throws Exception {
+		Terminal t = shell();
+		t.type("sleep 60\r");
+		Thread.sleep(500);
+		t.type("\u0003");
+		t.type("echo after-$((6*7))\r");
+		assertTrue(t.waitFor("after-42\r\n"), t.output());
+	}
+
+	@Test
+	void exitEndsTheSocket() throws Exception {
+		Terminal t = shell();
+		t.type("exit\r");
+		assertTrue(t.closed.await(10, TimeUnit.SECONDS), t.output());
+		assertEquals(CloseReason.CloseCodes.NORMAL_CLOSURE, t.reason.getCloseCode());
+	}
+
+	@Test
+	void logoutEndsTheShell() throws Exception {
+		Reply r = login("ann", "secret");
+		Terminal t = connect(r.cookie, csrf(r), null);
+		assertTrue(t.waitFor("$"), t.output());
+		assertEquals(200, post("/api/logout", "", Map.of("Cookie", r.cookie, "X-Fsh-Csrf", csrf(r))).status);
+		assertTrue(t.closed.await(10, TimeUnit.SECONDS), t.output());
+	}
+
+	@Test
+	void twoLoginsGetSeparateShells() throws Exception {
+		Terminal a = shell();
+		Terminal b = shell();
+		a.type("echo mine > f.txt; echo done-$((1+1))a\r");
+		assertTrue(a.waitFor("done-2a\r\n"), a.output());
+		b.type("cat f.txt; echo done-$((1+1))b\r");
+		assertTrue(b.waitFor("done-2b\r\n"), b.output());
+		assertFalse(b.output().contains("mine\r\n"), b.output());
+	}
+}

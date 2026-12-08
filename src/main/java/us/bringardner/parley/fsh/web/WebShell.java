@@ -34,7 +34,7 @@ final class WebShell {
 	private volatile long lastActive = System.currentTimeMillis();
 	private volatile boolean closed;
 
-	WebShell(String user, Sink sink) {
+	WebShell(String user, Sink sink) throws IOException {
 		this.user = user;
 		this.sink = sink;
 		PipeInput in = new PipeInput(typed);
@@ -51,7 +51,9 @@ final class WebShell {
 		c.setStdIn(in);
 		c.setStdOut(term.getStdOut());
 		c.setStdErr(term.getStdErr());
-		c.execute("-i", "-l");
+		c.execute("-i");
+		// (the server's own user is not the user: no # in the prompt)
+		c.setVariable("PS1", "\\u@\\h:\\w$ ");
 		c.setName("fsh-web-" + user);
 		c.setDaemon(true);
 	}
