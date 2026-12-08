@@ -1,0 +1,123 @@
+package us.bringardner.parley.fsh.web;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletContextEvent;
+import jakarta.servlet.ServletContextListener;
+import jakarta.servlet.http.HttpSessionEvent;
+import jakarta.servlet.http.HttpSessionListener;
+import jakarta.websocket.DeploymentException;
+import jakarta.websocket.server.ServerContainer;
+import jakarta.websocket.server.ServerEndpointConfig;
+
+import us.bringardner.fsh.Console;
+import us.bringardner.parley.files.FileSource;
+import us.bringardner.parley.iam.UserRegistry;
+import us.bringardner.parley.iam.registry.BasicUserRegistry;
+import us.bringardner.parley.net.server.FileUserRegistry;
+
+/**
+ * Starts the application: the users, the open shells and the WebSocket endpoint.
+ * <p>
+ * A test or another application can put its own {@link UserRegistry} in the servlet context
+ * under {@link #REGISTRY} before this runs (a listener of its own, or an embedded server).
+ *
+ * @author Tony Bringardner
+ */
+public class FshWebListener implements ServletContextListener, HttpSessionListener {
+
+	/** servlet context attribute: the {@link UserRegistry} that logs users in */
+	public static final String REGISTRY = "parley.fsh.web.registry";
+	static final String SHELLS = "parley.fsh.web.shells";
+	static final String ORIGINS = "parley.fsh.web.allowedOrigins";
+	static final String USERS_PARAM = "parley.fsh.web.users";
+	static final String ENDPOINT_PATH = "/ws/shell";
+
+	private volatile WebShells shells;
+
+	@Override
+	public void contextInitialized(ServletContextEvent event) {
+		ServletContext ctx = event.getServletContext();
+		// the server's OS signals stay the server's, and "exit" ends a shell, never the JVM
+		if( System.getProperty(Console.PROP_OS_SIGNALS) == null ) {
+			System.setProperty(Console.PROP_OS_SIGNALS, "false");
+		}
+		Console.exitJvm = false;
+		ctx.getSessionCookieConfig().setHttpOnly(true);
+		ctx.getSessionCookieConfig().setAttribute("SameSite", "Strict");
+
+		if( ctx.getAttribute(REGISTRY) == null ) {
+			ctx.setAttribute(REGISTRY, loadRegistry(ctx));
+		}
+		List<String> origins = new ArrayList<>();
+		String extra = ctx.getInitParameter("parley.fsh.web.origins");
+		if( extra != null ) {
+			for(String o : extra.split(",")) {
+				if( !o.trim().isEmpty() ) {
+					origins.add(o.trim());
+				}
+			}
+		}
+		ctx.setAttribute(ORIGINS, origins);
+		shells = new WebShells(intParam(ctx, "parley.fsh.web.maxShells", 20), intParam(ctx, "parley.fsh.web.idleMinutes", 30));
+		ctx.setAttribute(SHELLS, shells);
+
+		ServerContainer container = (ServerContainer) ctx.getAttribute("jakarta.websocket.server.ServerContainer");
+		if( container == null ) {
+			ctx.log("fsh-web: the container has no WebSocket support: no shells can be opened");
+			return;
+		}
+		try {
+			container.addEndpoint(ServerEndpointConfig.Builder.create(ShellEndpoint.class, ENDPOINT_PATH)
+					.configurator(new ShellEndpoint.Configurator(ctx)).build());
+		} catch (DeploymentException e) {
+			throw new IllegalStateException("Can't add the shell endpoint: " + e.getMessage(), e);
+		}
+	}
+
+	private static int intParam(ServletContext ctx, String name, int dflt) {
+		try {
+			return Integer.parseInt(ctx.getInitParameter(name).trim());
+		} catch (RuntimeException e) {
+			return dflt;
+		}
+	}
+
+	private UserRegistry loadRegistry(ServletContext ctx) {
+		String path = ctx.getInitParameter(USERS_PARAM);
+		if( path == null || path.trim().isEmpty() ) {
+			path = System.getProperty(USERS_PARAM);
+		}
+		if( path == null || path.trim().isEmpty() ) {
+			path = System.getProperty("user.home") + "/.parley/fsh-web/users.txt";
+		}
+		try {
+			FileUserRegistry registry = new FileUserRegistry();
+			registry.initialize(FileSource.of(path.trim()));
+			return registry;
+		} catch (IOException | RuntimeException e) {
+			// nobody can log in until the file is there and the application is started again
+			ctx.log("fsh-web: can't read the users file " + path + ": " + e.getMessage());
+			return new BasicUserRegistry();
+		}
+	}
+
+	@Override
+	public void contextDestroyed(ServletContextEvent event) {
+		WebShells s = shells;
+		if( s != null ) {
+			s.shutdown();
+		}
+	}
+
+	@Override
+	public void sessionDestroyed(HttpSessionEvent se) {
+		WebShells s = shells;
+		if( s != null ) {
+			s.closeSession(se.getSession().getId());
+		}
+	}
+}

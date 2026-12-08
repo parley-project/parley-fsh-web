@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee https://jakarta.ee/xml/ns/jakartaee/web-app_6_0.xsd"
+	version="6.0" metadata-complete="false">
+
+	<display-name>Parley fsh Web</display-name>
+
+	<!-- The users file (FileUserRegistry format). Empty: the parley.fsh.web.users system property, or ~/.parley/fsh-web/users.txt.
+	     A user needs the "shell" permission to open a shell. -->
+	<context-param>
+		<param-name>parley.fsh.web.users</param-name>
+		<param-value></param-value>
+	</context-param>
+
+	<!-- Extra origins (besides the page's own) that may open the WebSocket, comma separated. Empty: only the page's own. -->
+	<context-param>
+		<param-name>parley.fsh.web.origins</param-name>
+		<param-value></param-value>
+	</context-param>
+
+	<!-- Most shells open at once, and the minutes a shell may sit idle -->
+	<context-param>
+		<param-name>parley.fsh.web.maxShells</param-name>
+		<param-value>20</param-value>
+	</context-param>
+	<context-param>
+		<param-name>parley.fsh.web.idleMinutes</param-name>
+		<param-value>30</param-value>
+	</context-param>
+
+	<listener>
+		<listener-class>us.bringardner.parley.fsh.web.FshWebListener</listener-class>
+	</listener>
+
+	<servlet>
+		<servlet-name>auth</servlet-name>
+		<servlet-class>us.bringardner.parley.fsh.web.AuthServlet</servlet-class>
+	</servlet>
+	<servlet-mapping>
+		<servlet-name>auth</servlet-name>
+		<url-pattern>/api/*</url-pattern>
+	</servlet-mapping>
+
+	<welcome-file-list>
+		<welcome-file>index.html</welcome-file>
+	</welcome-file-list>
+
+	<session-config>
+		<session-timeout>30</session-timeout>
+		<cookie-config>
+			<http-only>true</http-only>
+		</cookie-config>
+	</session-config>
+</web-app>
