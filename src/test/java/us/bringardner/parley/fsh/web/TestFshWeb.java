@@ -359,4 +359,34 @@ public class TestFshWeb {
 		assertTrue(b.waitFor("done-2b\r\n"), b.output());
 		assertFalse(b.output().contains("mine\r\n"), b.output());
 	}
+
+	@Test
+	public void viewRunsFullScreenInTheBrowser() throws Exception {
+		Terminal t = shell();
+		t.session.getBasicRemote().sendText("{\"resize\":{\"cols\":100,\"rows\":30}}");
+		t.type("echo page-text-$((6*7)) > f.txt; echo made-$((1+1))\r");
+		assertTrue(t.waitFor("made-2\r\n"), t.output());
+		t.type("view f.txt\r");
+		assertTrue(t.waitFor("\u001b[?1049h"), "the screen came up: " + t.output());
+		assertTrue(t.waitFor("page-text-42"), t.output());
+		// Ctrl-C is the program's key while its screen is up: the shell lives on
+		t.type("q");
+		assertTrue(t.waitFor("\u001b[?1049l"), "the screen went away: " + t.output());
+		t.type("echo back-$((1+1))\r");
+		assertTrue(t.waitFor("back-2\r\n"), t.output());
+	}
+
+	@Test
+	public void browseRunsFullScreenInTheBrowser() throws Exception {
+		Terminal t = shell();
+		t.type("mkdir docs; echo x > docs/a.txt; echo made-$((1+1))\r");
+		assertTrue(t.waitFor("made-2\r\n"), t.output());
+		t.type("browse\r");
+		assertTrue(t.waitFor("\u001b[?1049h"), "the screen came up: " + t.output());
+		assertTrue(t.waitFor("docs"), t.output());
+		t.type("q");
+		assertTrue(t.waitFor("\u001b[?1049l"), "the screen went away: " + t.output());
+		t.type("echo back-$((1+1))\r");
+		assertTrue(t.waitFor("back-2\r\n"), t.output());
+	}
 }

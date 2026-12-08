@@ -30,6 +30,7 @@ final class WebShell {
 	private final String user;
 	private final ByteQueueInput typed = new ByteQueueInput();
 	private final Console console;
+	private final SshTerminal term;
 	private final Sink sink;
 	private volatile long lastActive = System.currentTimeMillis();
 	private volatile boolean closed;
@@ -39,7 +40,7 @@ final class WebShell {
 		this.sink = sink;
 		PipeInput in = new PipeInput(typed);
 		OutputStream out = new Output();
-		SshTerminal term = new SshTerminal(in, out, out, true);
+		term = new SshTerminal(in, out, out, true);
 		HostedSettings settings = HostedSettings.builder()
 				.env("USER", user)
 				.env("LOGNAME", user)
@@ -93,7 +94,8 @@ final class WebShell {
 		lastActive = System.currentTimeMillis();
 		int from = 0;
 		for(int i = 0; i < data.length; i++) {
-			if( data[i] == CTRL_C && console.state == Console.ConsoleState.Executing ) {
+			// (while a full-screen program is up, Ctrl-C is its key)
+			if( data[i] == CTRL_C && console.state == Console.ConsoleState.Executing && !term.getSessionTerminal().isScreenUp() ) {
 				typed.feed(data, from, i - from);
 				from = i + 1;
 				console.handleSignal(ConsoleSignal.Interupt);
@@ -107,6 +109,7 @@ final class WebShell {
 		if( columns > 0 && columns < 1000 && rows > 0 && rows < 1000 ) {
 			console.setVariable("COLUMNS", Integer.toString(columns));
 			console.setVariable("LINES", Integer.toString(rows));
+			term.getSessionTerminal().setSize(columns, rows);
 		}
 	}
 
