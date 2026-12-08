@@ -13,6 +13,6 @@ fsh, the Parley shell, in a browser. A war for Tomcat 10.1 or later: a login pag
   the session cookie is HttpOnly and SameSite=Strict; the WebSocket needs the session, the page's
   origin and the session's CSRF token.
 - `parley.fsh.web.maxShells` (20) and `parley.fsh.web.idleMinutes` (30) limit the shells.
-- The edit, browse and view commands use the real terminal and are not available in a hosted shell.
+- `edit` (Scribe and vi), `browse` and `view` run full screen in the page, on the session's own terminal.
 
 Build: `mvn package` gives `target/parley-fsh-web.war`.

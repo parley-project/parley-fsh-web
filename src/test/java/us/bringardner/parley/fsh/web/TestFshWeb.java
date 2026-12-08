@@ -389,4 +389,34 @@ public class TestFshWeb {
 		t.type("echo back-$((1+1))\r");
 		assertTrue(t.waitFor("back-2\r\n"), t.output());
 	}
+
+	@Test
+	public void editRunsFullScreenInTheBrowser() throws Exception {
+		Terminal t = shell();
+		t.type("echo one > f.txt; echo made-$((1+1))\r");
+		assertTrue(t.waitFor("made-2\r\n"), t.output());
+		t.type("edit --with scribe f.txt\r");
+		assertTrue(t.waitFor("\u001b[?1049h"), "the screen came up: " + t.output());
+		assertTrue(t.waitFor("Scribe"), t.output());
+		// type X at the start, save (Ctrl-O), quit (Ctrl-X)
+		t.type("X\u000f");
+		assertTrue(t.waitFor("Saved"), t.output());
+		t.type("\u0018");
+		assertTrue(t.waitFor("\u001b[?1049l"), "the screen went away: " + t.output());
+		t.type("echo $(cat f.txt)-$((1+1))\r");
+		assertTrue(t.waitFor("Xone-2\r\n"), t.output());
+	}
+
+	@Test
+	public void viRunsFullScreenInTheBrowser() throws Exception {
+		Terminal t = shell();
+		t.type("echo abc > g.txt; echo made-$((1+1))\r");
+		assertTrue(t.waitFor("made-2\r\n"), t.output());
+		t.type("edit --with vi g.txt\r");
+		assertTrue(t.waitFor("\u001b[?1049h"), "the screen came up: " + t.output());
+		t.type("x:wq\r");
+		assertTrue(t.waitFor("\u001b[?1049l"), "the screen went away: " + t.output());
+		t.type("echo $(cat g.txt)-$((1+1))\r");
+		assertTrue(t.waitFor("bc-2\r\n"), t.output());
+	}
 }

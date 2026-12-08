@@ -42,6 +42,17 @@
 			<version>${project.version}</version>
 		</dependency>
 		<dependency>
+			<!-- the editors for edit: they draw on the session's terminal, so they work in the browser -->
+			<groupId>us.bringardner.parley</groupId>
+			<artifactId>parley-fsh-scribe</artifactId>
+			<version>${project.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>us.bringardner.parley</groupId>
+			<artifactId>parley-fsh-vi</artifactId>
+			<version>${project.version}</version>
+		</dependency>
+		<dependency>
 			<groupId>us.bringardner.parley</groupId>
 			<artifactId>parley-iam</artifactId>
 			<version>${project.version}</version>
