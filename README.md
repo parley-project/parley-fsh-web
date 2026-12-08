@@ -16,3 +16,27 @@ fsh, the Parley shell, in a browser. A war for Tomcat 10.1 or later: a login pag
 - `edit` (Scribe and vi), `browse` and `view` run full screen in the page, on the session's own terminal.
 
 Build: `mvn package` gives `target/parley-fsh-web.war`.
+
+## Files and the server's disk
+
+A shell's `/` is a folder of the user's own, `<home>/<user>/` (the user name is written with `%XX` for anything but
+letters, digits, `_` and `-`, so no name is a path). It is kept between logins, has a size limit, and nothing in
+it leads out: `..` stops at `/`, and a symbolic link that points outside is not there. Symbolic links can't be made.
+Saved connections (`connect -s`) are kept in it too (`/.parley/fsh/connections`). Two logins of a user have their
+own shells and the same folder.
+
+Context parameters:
+
+| parameter | meaning | default |
+|---|---|---|
+| `parley.fsh.web.home` | where the user folders are made | `~/.parley/fsh-web/home` |
+| `parley.fsh.web.quotaMB` | most a user folder may hold, in MB (0: no limit) | 100 |
+| `parley.fsh.web.serverPaths` | server folders that can be offered, separated by commas | none |
+
+The user registry decides who reaches the server's disk, with these permissions (a user needs `shell` as well):
+
+- `shell.localdisk:/srv/data:rw` or `shell.localdisk:/srv/data:ro`: the folder is connected at `/server-data`,
+  and the shell can't leave it. Only a folder on `serverPaths` can be reached, whatever the registry says.
+- `shell.localdisk.all`: the whole server disk at `/server`, with the rights of the account Tomcat runs as. Give it
+  to named accounts only, and run Tomcat as an account of its own, not root. Each such shell is logged (user, address,
+  start and end).

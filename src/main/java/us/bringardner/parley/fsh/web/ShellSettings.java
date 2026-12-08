@@ -1,0 +1,100 @@
+package us.bringardner.parley.fsh.web;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
+
+import us.bringardner.fsh.HostedSettings;
+import us.bringardner.parley.files.FileSource;
+import us.bringardner.parley.files.tree.ConfinedFileSourceFactory;
+
+/**
+ * What a user's shell is made of: a folder of the user's own that is the shell's / (it is kept between
+ * logins, has a size limit, and nothing leads out of it), and the server folders the user may reach, connected
+ * under /. Without a permission for a server folder, the shell has none.
+ */
+final class ShellSettings {
+
+	static final String HOME_PARAM = "parley.fsh.web.home";
+	static final String QUOTA_PARAM = "parley.fsh.web.quotaMB";
+	static final String PATHS_PARAM = "parley.fsh.web.serverPaths";
+	static final long DEFAULT_QUOTA_MB = 100;
+
+	private final File home;
+	private final long quotaBytes;
+
+	/** @param home the folder the user folders are made in; quotaBytes: the most a user folder may hold, 0 for no limit */
+	ShellSettings(File home, long quotaBytes) {
+		this.home = home;
+		this.quotaBytes = Math.max(0, quotaBytes);
+	}
+
+	/** the folder name for a user: letters, digits, _ and -, and everything else as %XX (so no user can be a path) */
+	static String folderName(String user) {
+		if( user == null || user.isEmpty() ) {
+			throw new IllegalArgumentException("A user folder needs a user name");
+		}
+		StringBuilder sb = new StringBuilder();
+		for(byte b : user.getBytes(StandardCharsets.UTF_8)) {
+			char c = (char) (b & 0xff);
+			if( c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' ) {
+				sb.append(c);
+			} else {
+				sb.append('%').append(String.format("%02X", b & 0xff));
+			}
+		}
+		return sb.toString();
+	}
+
+	File folderOf(String user) {
+		return new File(home, folderName(user));
+	}
+
+	/** the folder the user's shell has as /, made if it is not there */
+	FileSource userFolder(String user) throws IOException {
+		File dir = folderOf(user);
+		if( !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory() ) {
+			throw new IOException("Can't make the folder of " + user);
+		}
+		return FileSource.of(dir);
+	}
+
+	/** the settings of this user's shell */
+	HostedSettings settings(String user, ServerAccess access) throws IOException {
+		FileSource top = new ConfinedFileSourceFactory(userFolder(user), quotaBytes, false).root();
+		HostedSettings.Builder b = HostedSettings.builder().root(top)
+				.env("USER", user)
+				.env("LOGNAME", user)
+				.env("HOME", "/")
+				.env("TERM", "xterm-256color");
+		Set<String> used = new HashSet<>();
+		if( access.all ) {
+			used.add("server");
+			b.mount("server", FileSource.of(File.listRoots()[0]));
+		}
+		for(ServerAccess.Folder f : access.folders) {
+			File dir = new File(f.path);
+			if( !dir.isDirectory() ) {
+				continue;
+			}
+			String name = unique(used, "server-" + plain(dir.getName()));
+			b.mount(name, new ConfinedFileSourceFactory(FileSource.of(dir), 0, f.readOnly).root());
+		}
+		return b.build();
+	}
+
+	private static String plain(String name) {
+		String ret = name.replaceAll("[^A-Za-z0-9_.-]", "_");
+		return ret.isEmpty() ? "folder" : ret;
+	}
+
+	private static String unique(Set<String> used, String name) {
+		String ret = name;
+		for(int i = 2; !used.add(ret); i++) {
+			ret = name + "-" + i;
+		}
+		return ret;
+	}
+}

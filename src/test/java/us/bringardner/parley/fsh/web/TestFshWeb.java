@@ -3,6 +3,7 @@ package us.bringardner.parley.fsh.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -53,6 +54,8 @@ public class TestFshWeb {
 
 	private Tomcat tomcat;
 	private Path base;
+	private Path serverRw;
+	private Path serverRo;
 	private int port;
 	private WebSocketContainer container;
 	private final java.util.List<Session> open = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -65,14 +68,31 @@ public class TestFshWeb {
 		registry.grant(ann, new BasicParleyPermission("shell", null));
 		ParleyPrincipal bob = registry.createUser("bob");
 		registry.setPassword(bob, "secret".toCharArray());
-
 		base = Files.createTempDirectory("fshweb");
+		// (folders of the server: one a user may change, one only read, and the disk's top for an admin)
+		serverRw = Files.createDirectory(base.resolve("srv-rw"));
+		serverRo = Files.createDirectory(base.resolve("srv-ro"));
+		Files.writeString(serverRw.resolve("rw.txt"), "in-rw");
+		Files.writeString(serverRo.resolve("ro.txt"), "in-ro");
+		Files.writeString(base.resolve("secret.txt"), "TOP-SECRET-OF-THE-SERVER");
+		ParleyPrincipal carol = registry.createUser("carol");
+		registry.setPassword(carol, "secret".toCharArray());
+		registry.grant(carol, new BasicParleyPermission("shell", null));
+		registry.grant(carol, new BasicParleyPermission("shell.localdisk:" + serverRw + ":rw", null));
+		registry.grant(carol, new BasicParleyPermission("shell.localdisk:" + serverRo + ":ro", null));
+		ParleyPrincipal dave = registry.createUser("dave");
+		registry.setPassword(dave, "secret".toCharArray());
+		registry.grant(dave, new BasicParleyPermission("shell", null));
+		registry.grant(dave, new BasicParleyPermission("shell.localdisk.all", null));
+
 		tomcat = new Tomcat();
 		tomcat.setBaseDir(base.toString());
 		tomcat.setPort(0);
 		tomcat.getConnector();
 		Context ctx = tomcat.addContext("", base.toString());
 		ctx.getServletContext().setAttribute(FshWebListener.REGISTRY, registry);
+		ctx.addParameter(ShellSettings.HOME_PARAM, base.resolve("home").toString());
+		ctx.addParameter(ShellSettings.PATHS_PARAM, serverRw + "," + serverRo);
 		ctx.addApplicationListener("org.apache.tomcat.websocket.server.WsContextListener");
 		ctx.addApplicationListener(FshWebListener.class.getName());
 		Tomcat.addServlet(ctx, "auth", new AuthServlet());
@@ -231,7 +251,11 @@ public class TestFshWeb {
 	}
 
 	private Terminal shell() throws Exception {
-		Reply r = login("ann", "secret");
+		return shell("ann");
+	}
+
+	private Terminal shell(String user) throws Exception {
+		Reply r = login(user, "secret");
 		assertEquals(200, r.status, r.body);
 		Terminal t = connect(r.cookie, csrf(r), "http://localhost:" + port);
 		assertTrue(t.waitFor("$"), "a prompt: " + t.output());
@@ -350,14 +374,16 @@ public class TestFshWeb {
 	}
 
 	@Test
-	void twoLoginsGetSeparateShells() throws Exception {
+	void twoLoginsGetSeparateShellsOnTheSameFolder() throws Exception {
 		Terminal a = shell();
 		Terminal b = shell();
-		a.type("echo mine > f.txt; echo done-$((1+1))a\r");
+		// (what a shell holds is its own; the files are the user's)
+		a.type("MINE=1; mkdir d; cd d; echo mine > f.txt; echo done-$((1+1))a\r");
 		assertTrue(a.waitFor("done-2a\r\n"), a.output());
-		b.type("cat f.txt; echo done-$((1+1))b\r");
+		b.type("echo var-[$MINE]; pwd; cat /d/f.txt; echo done-$((1+1))b\r");
 		assertTrue(b.waitFor("done-2b\r\n"), b.output());
-		assertFalse(b.output().contains("mine\r\n"), b.output());
+		assertTrue(b.output().contains("var-[]"), b.output());
+		assertTrue(b.output().contains("mine\r\n"), b.output());
 	}
 
 	@Test
@@ -418,5 +444,76 @@ public class TestFshWeb {
 		assertTrue(t.waitFor("\u001b[?1049l"), "the screen went away: " + t.output());
 		t.type("echo $(cat g.txt)-$((1+1))\r");
 		assertTrue(t.waitFor("bc-2\r\n"), t.output());
+	}
+
+	private Path homeOf(String user) {
+		return base.resolve("home").resolve(ShellSettings.folderName(user));
+	}
+
+	@Test
+	public void theUsersFolderIsTheirSlashAndIsKeptBetweenLogins() throws Exception {
+		Terminal t = shell("ann");
+		t.type("pwd; echo kept > mine.txt; echo made-$((1+1))\r");
+		assertTrue(t.waitFor("made-2\r\n"), t.output());
+		assertTrue(t.output().contains("\r\n/\r\n"), "/ is the user's folder: " + t.output());
+		assertEquals("kept\n", Files.readString(homeOf("ann").resolve("mine.txt")));
+		t.session.close();
+		Terminal again = shell("ann");
+		again.type("cat /mine.txt; echo back-$((1+1))\r");
+		assertTrue(again.waitFor("back-2\r\n"), again.output());
+		assertTrue(again.output().contains("kept"), again.output());
+		// another user has a folder of their own
+		Terminal other = shell("carol");
+		other.type("ls /; echo list-$((1+1))\r");
+		assertTrue(other.waitFor("list-2\r\n"), other.output());
+		assertFalse(other.output().contains("mine.txt"), other.output());
+	}
+
+	@Test
+	public void noUserCanReachTheServerWithoutAPermission() throws Exception {
+		Terminal t = shell("ann");
+		t.type("ls /; cat /../srv-rw/rw.txt; cat " + serverRw + "/rw.txt; cat " + base + "/secret.txt; echo done-$((1+1))\r");
+		assertTrue(t.waitFor("done-2\r\n"), t.output());
+		assertFalse(t.output().contains("in-rw"), t.output());
+		assertFalse(t.output().contains("TOP-SECRET"), t.output());
+		assertFalse(t.output().contains("server"), "no server folder is there: " + t.output());
+	}
+
+	@Test
+	public void aUserWithAPermissionReachesTheOfferedFolderAndOnlyThat() throws Exception {
+		Terminal t = shell("carol");
+		t.type("cat /server-srv-rw/rw.txt; echo more > /server-srv-rw/new.txt; cat /server-srv-ro/ro.txt; "
+				+ "echo no > /server-srv-ro/new.txt; cat /server-srv-rw/../secret.txt; echo done-$((1+1))\r");
+		assertTrue(t.waitFor("done-2\r\n"), t.output());
+		assertTrue(t.output().contains("in-rw"), t.output());
+		assertTrue(t.output().contains("in-ro"), t.output());
+		assertEquals("more\n", Files.readString(serverRw.resolve("new.txt")));
+		assertFalse(Files.exists(serverRo.resolve("new.txt")), "read only");
+		assertFalse(t.output().contains("TOP-SECRET"), t.output());
+	}
+
+	@Test
+	public void anAdminWithTheWholeDiskPermissionReachesTheServer() throws Exception {
+		Terminal t = shell("dave");
+		t.type("cat /server" + base + "/secret.txt; echo done-$((1+1))\r");
+		assertTrue(t.waitFor("done-2\r\n"), t.output());
+		assertTrue(t.output().contains("TOP-SECRET-OF-THE-SERVER"), t.output());
+	}
+
+	@Test
+	public void aSavedConnectionIsKeptInTheUsersFolder() throws Exception {
+		Terminal t = shell("ann");
+		t.type("connect memory /mem; connect -s /mem scratch; echo saved-$((1+1))\r");
+		assertTrue(t.waitFor("saved-2\r\n"), t.output());
+		assertTrue(Files.exists(homeOf("ann").resolve(".parley/fsh/connections/scratch.properties")), t.output());
+	}
+
+	@Test
+	public void aUserNameIsNeverAPath() {
+		assertEquals("ann", ShellSettings.folderName("ann"));
+		assertEquals("%2E%2E%2Fx", ShellSettings.folderName("../x"));
+		assertEquals("%2E", ShellSettings.folderName("."));
+		assertEquals("a%2Fb%5Cc", ShellSettings.folderName("a/b\\c"));
+		assertThrows(IllegalArgumentException.class, () -> ShellSettings.folderName(""));
 	}
 }

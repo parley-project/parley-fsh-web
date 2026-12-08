@@ -34,18 +34,18 @@ final class WebShell {
 	private final Sink sink;
 	private volatile long lastActive = System.currentTimeMillis();
 	private volatile boolean closed;
+	private final String address;
+	private final boolean wholeDisk;
+	private static final System.Logger LOG = System.getLogger("us.bringardner.parley.fsh.web");
 
-	WebShell(String user, Sink sink) throws IOException {
+	WebShell(String user, HostedSettings settings, String address, boolean wholeDisk, Sink sink) throws IOException {
 		this.user = user;
+		this.address = address;
+		this.wholeDisk = wholeDisk;
 		this.sink = sink;
 		PipeInput in = new PipeInput(typed);
 		OutputStream out = new Output();
 		term = new SshTerminal(in, out, out, true);
-		HostedSettings settings = HostedSettings.builder()
-				.env("USER", user)
-				.env("LOGNAME", user)
-				.env("TERM", "xterm-256color")
-				.build();
 		Console c = Console.hosted(settings);
 		console = c;
 		c.setKeyboardReader(term);
@@ -69,6 +69,9 @@ final class WebShell {
 
 	/** Start reading commands; the sink is told when the shell ends. */
 	void start() {
+		if( wholeDisk ) {
+			LOG.log(System.Logger.Level.INFO, "fsh-web: {0} from {1} started a shell with the whole server disk", user, address);
+		}
 		Thread watcher = new Thread(() -> {
 			try {
 				console.start();
@@ -79,6 +82,9 @@ final class WebShell {
 				Thread.currentThread().interrupt();
 			} finally {
 				closed = true;
+				if( wholeDisk ) {
+					LOG.log(System.Logger.Level.INFO, "fsh-web: {0} from {1} ended a shell with the whole server disk", user, address);
+				}
 				sink.ended();
 			}
 		}, "fsh-web-watch-" + user);

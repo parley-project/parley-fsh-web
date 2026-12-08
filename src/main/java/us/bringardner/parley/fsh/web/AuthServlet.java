@@ -38,6 +38,8 @@ public class AuthServlet extends HttpServlet {
 
 	static final String USER = "fsh.user";
 	static final String CSRF = "fsh.csrf";
+	static final String ACCESS = "fsh.access";
+	static final String ADDRESS = "fsh.address";
 	static final String SERVER_NAME = "parley-fsh-web";
 	static final String SHELL_PERMISSION = "shell";
 
@@ -157,6 +159,10 @@ public class AuthServlet extends HttpServlet {
 		String csrf = newToken();
 		session.setAttribute(USER, user);
 		session.setAttribute(CSRF, csrf);
+		session.setAttribute(ADDRESS, req.getRemoteAddr());
+		@SuppressWarnings("unchecked")
+		java.util.List<String> offered = (java.util.List<String>) getServletContext().getAttribute(FshWebListener.SERVER_PATHS);
+		session.setAttribute(ACCESS, ServerAccess.of(registry, requester(req).loggedIn(result), offered == null ? java.util.List.of() : offered));
 		json(resp, 200, "{\"loggedIn\":true,\"user\":" + quote(user) + ",\"csrf\":" + quote(csrf) + "}");
 	}
 

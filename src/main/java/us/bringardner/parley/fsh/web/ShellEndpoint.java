@@ -29,6 +29,8 @@ public class ShellEndpoint extends Endpoint {
 
 	private static final String SESSION_ID = "fsh.sessionId";
 	private static final String USER = "fsh.user";
+	private static final String ACCESS = "fsh.access";
+	private static final String ADDRESS = "fsh.address";
 	private static final Pattern RESIZE = Pattern.compile("\"cols\"\\s*:\\s*(\\d{1,4}).*?\"rows\"\\s*:\\s*(\\d{1,4})", Pattern.DOTALL);
 
 	private final ServletContext context;
@@ -57,6 +59,10 @@ public class ShellEndpoint extends Endpoint {
 						&& originOk(request, (List<String>) context.getAttribute(FshWebListener.ORIGINS)) ) {
 					config.getUserProperties().put(SESSION_ID, session.getId());
 					config.getUserProperties().put(USER, session.getAttribute(AuthServlet.USER).toString());
+					Object access = session.getAttribute(AuthServlet.ACCESS);
+					config.getUserProperties().put(ACCESS, access instanceof ServerAccess ? access : ServerAccess.NONE);
+					Object address = session.getAttribute(AuthServlet.ADDRESS);
+					config.getUserProperties().put(ADDRESS, address == null ? "unknown" : address.toString());
 				}
 			}
 		}
@@ -98,7 +104,11 @@ public class ShellEndpoint extends Endpoint {
 		ws.setMaxTextMessageBufferSize(4 * 1024);
 		WebShell s;
 		try {
-			s = new WebShell(user.toString(), new WebShell.Sink() {
+			Object access = config.getUserProperties().get(ACCESS);
+			Object address = config.getUserProperties().get(ADDRESS);
+			ShellSettings settings = (ShellSettings) context.getAttribute(FshWebListener.SETTINGS);
+			ServerAccess granted = access instanceof ServerAccess ? (ServerAccess) access : ServerAccess.NONE;
+			s = new WebShell(user.toString(), settings.settings(user.toString(), granted), address == null ? "unknown" : address.toString(), granted.all, new WebShell.Sink() {
 				@Override
 				public void send(byte[] data) throws IOException {
 					synchronized (ws) {

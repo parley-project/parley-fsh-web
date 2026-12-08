@@ -1,5 +1,6 @@
 package us.bringardner.parley.fsh.web;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,8 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 	static final String SHELLS = "parley.fsh.web.shells";
 	static final String ORIGINS = "parley.fsh.web.allowedOrigins";
 	static final String USERS_PARAM = "parley.fsh.web.users";
+	static final String SETTINGS = "parley.fsh.web.shellSettings";
+	static final String SERVER_PATHS = "parley.fsh.web.serverPaths";
 	static final String ENDPOINT_PATH = "/ws/shell";
 
 	private volatile WebShells shells;
@@ -62,6 +65,17 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 			}
 		}
 		ctx.setAttribute(ORIGINS, origins);
+		ctx.setAttribute(SETTINGS, new ShellSettings(homeFolder(ctx), longParam(ctx, ShellSettings.QUOTA_PARAM, ShellSettings.DEFAULT_QUOTA_MB)*1024*1024));
+		List<String> offered = new ArrayList<>();
+		String paths = ctx.getInitParameter(ShellSettings.PATHS_PARAM);
+		if( paths != null ) {
+			for(String p : paths.split(",")) {
+				if( !p.trim().isEmpty() ) {
+					offered.add(p.trim());
+				}
+			}
+		}
+		ctx.setAttribute(SERVER_PATHS, offered);
 		shells = new WebShells(intParam(ctx, "parley.fsh.web.maxShells", 20), intParam(ctx, "parley.fsh.web.idleMinutes", 30));
 		ctx.setAttribute(SHELLS, shells);
 
@@ -75,6 +89,25 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 					.configurator(new ShellEndpoint.Configurator(ctx)).build());
 		} catch (DeploymentException e) {
 			throw new IllegalStateException("Can't add the shell endpoint: " + e.getMessage(), e);
+		}
+	}
+
+	private static File homeFolder(ServletContext ctx) {
+		String path = ctx.getInitParameter(ShellSettings.HOME_PARAM);
+		if( path == null || path.trim().isEmpty() ) {
+			path = System.getProperty(ShellSettings.HOME_PARAM);
+		}
+		if( path == null || path.trim().isEmpty() ) {
+			path = System.getProperty("user.home") + "/.parley/fsh-web/home";
+		}
+		return new File(path.trim());
+	}
+
+	private static long longParam(ServletContext ctx, String name, long dflt) {
+		try {
+			return Long.parseLong(ctx.getInitParameter(name).trim());
+		} catch (RuntimeException e) {
+			return dflt;
 		}
 	}
 
