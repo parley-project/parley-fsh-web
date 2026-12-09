@@ -613,6 +613,40 @@ public class TestFshWeb {
 	}
 
 	@Test
+	public void aSavedConnectionsQuestionIsAnsweredInTheBrowsersTerminal() throws Exception {
+		Terminal t = shell("ann");
+		java.nio.file.Path users = java.nio.file.Files.createTempFile("fsh-web-ssh-users", ".txt");
+		java.nio.file.Path root = java.nio.file.Files.createTempDirectory("fsh-web-sftp");
+		us.bringardner.parley.ssh.server.SshServer ssh = new us.bringardner.parley.ssh.server.SshServer(0);
+		try {
+			java.nio.file.Files.writeString(users, "bob, pw, sftp\n");
+			us.bringardner.parley.net.server.FileUserRegistry registry = new us.bringardner.parley.net.server.FileUserRegistry();
+			registry.initialize(us.bringardner.parley.files.FileSource.of(users.toFile()));
+			ssh.setHostKeyProvider(us.bringardner.parley.ssh.server.HostKeyProviders.ephemeral());
+			ssh.setUserRegistry(registry);
+			ssh.addSubsystem(us.bringardner.parley.ssh.sftp.server.SftpSubsystemFactory.forRoot(us.bringardner.parley.files.FileSource.of(root.toFile())));
+			ssh.startAndWait(5000);
+			int port = ssh.getLocalPort();
+			t.type("trust-host localhost " + port + "\r");
+			assertTrue(t.waitFor("Trust this key? (yes/no)"), t.output());
+			t.type("yes\r");
+			assertTrue(t.waitFor("is trusted now"), t.output());
+			t.type("connect sftp host=localhost port=" + port + " user=bob password=pw implementation=parley /remote; connect -s /remote r1\r");
+			assertTrue(t.waitFor("[ref/prompt]"), t.output());
+			// the answer is typed at the terminal: it is echoed and ends with Enter
+			t.type("prompt\r");
+			assertTrue(t.waitFor("saved /remote as r1"), t.output());
+			assertTrue(java.nio.file.Files.exists(homeOf("ann").resolve(".parley/fsh/connections/r1.properties")), t.output());
+		} finally {
+			ssh.stop(5000, false);
+			java.nio.file.Files.deleteIfExists(users);
+			try (java.util.stream.Stream<java.nio.file.Path> all = java.nio.file.Files.walk(root)) {
+				all.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+			}
+		}
+	}
+
+	@Test
 	public void aUserNameIsNeverAPath() {
 		assertEquals("ann", ShellSettings.folderName("ann"));
 		assertEquals("%2E%2E%2Fx", ShellSettings.folderName("../x"));
