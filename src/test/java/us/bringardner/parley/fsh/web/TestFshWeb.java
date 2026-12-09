@@ -760,21 +760,19 @@ public class TestFshWeb {
 		}
 
 		@Test
-		void thePrimaryDomainsAdminHasTheWholeFtpAreaAndAPrivateHome() throws Exception {
+		void thePrimaryDomainsAdminHasTheWholeFtpAreaAndHisHomeInIt() throws Exception {
 			Terminal t = as("boss@a.test");
-			t.type("echo $HOME; ls /; cd ~; pwd; echo mine > note.txt; echo made-$((1+1))\r");
+			t.type("echo $HOME; pwd; ls /; echo mine > ~/note.txt; echo made-$((1+1))\r");
 			assertTrue(t.waitFor("made-2\r\n"), t.output());
 			String out = t.output();
-			assertTrue(out.contains("/~\r\n"), out);
+			// (the FTP area is a limit; the home is /DOMAIN/NAME in it, and the shell starts there)
+			assertTrue(out.contains("\r\n/a.test/boss\r\n"), out);
 			assertTrue(out.contains("top.txt") && out.contains("b.test"), out);
-			// (the private area is in the store, outside the FTP area: it is not in /)
-			assertFalse(out.contains("outside.txt"), out);
-			Path mine = store.resolve(".fsh").resolve(ShellSettings.folderName("boss@a.test")).resolve("note.txt");
-			assertEquals("mine\n", Files.readString(mine));
-			assertFalse(Files.exists(store.resolve("ftp/note.txt")));
-			t.type("ls -a / | tr a-z A-Z; echo done-$((1+1))\r");
+			assertFalse(out.contains("NOT-IN-THE-FTP-AREA"), out);
+			assertEquals("mine\n", Files.readString(store.resolve("ftp/a.test/boss/note.txt")));
+			// the shell's own keys and known hosts are in the home
+			t.type("cd; cd ..; ls -a | tr a-z A-Z; echo done-$((1+1))\r");
 			assertTrue(t.waitFor("done-2\r\n"), t.output());
-			assertFalse(t.output().substring(out.length()).contains(".FSH"), "the private areas are not in /: " + t.output());
 		}
 
 		@Test
@@ -784,6 +782,12 @@ public class TestFshWeb {
 			assertTrue(t.waitFor("done-2\r\n"), t.output());
 			String out = t.output();
 			assertTrue(out.contains("b-file"), out);
+			// (a domain's admin has the domain folder as /, and his home /NAME in it)
+			t.type("echo $HOME; echo done-$((2+2))\r");
+			assertTrue(t.waitFor("done-4\r\n"), t.output());
+			assertTrue(t.output().contains("\r\n/dom\r\n"), t.output());
+			assertTrue(Files.isDirectory(store.resolve("ftp/b.test/dom")));
+			out = t.output();
 			assertFalse(out.contains("top-file") || out.contains("NOT-IN-THE-FTP-AREA"), out);
 			// (an admin of the suite is no system admin: the host's disk needs the permission by name)
 			assertFalse(out.contains("secret.txt") || out.contains("srv-rw"), out);

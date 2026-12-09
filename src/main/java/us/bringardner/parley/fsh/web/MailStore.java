@@ -19,9 +19,9 @@ import us.bringardner.parley.files.FileSourceFactory;
  * store ({@code parley.mail.ftp.root}, default {@value #DEFAULT_FTP_FOLDER}) and the permission a user needs to
  * log in ({@code parley.mail.ftp.loginPermission}).
  * <p>
- * A user's files are the FTP area at the user's {@code userRoot} (the registry's attribute the admin keeps);
- * the user's private area (the shell's {@code ~/}) is {@value #PRIVATE_FOLDER}/NAME in the store, outside the
- * FTP area. The store is opened when it is first needed and again when that failed.
+ * A user's files are the FTP area at the user's {@code userRoot} (the registry's attribute the admin keeps): a limit
+ * on what the user reaches. The user's home ({@code ~/}) is the user's own folder in it, {@code /DOMAIN/NAME}. The
+ * store is opened when it is first needed and again when that failed.
  */
 final class MailStore {
 
@@ -31,10 +31,10 @@ final class MailStore {
 	static final String ROOT = "parley.mail.root";
 	static final String USERS = "parley.mail.users";
 	static final String FTP_ROOT = "parley.mail.ftp.root";
+	static final String FTP_PRIMARY_ROOT = "parley.mail.ftp.primaryRoot";
+	static final String FTP_DOMAIN_ROOT = "parley.mail.ftp.domainRoot";
 	static final String FTP_LOGIN_PERMISSION = "parley.mail.ftp.loginPermission";
 	static final String DEFAULT_FTP_FOLDER = ".ftp";
-	/** the folder of the shell's private areas, in the store and outside the FTP area (hidden: no maildrop) */
-	static final String PRIVATE_FOLDER = ".fsh";
 	/** the registry attribute that is the user's folder in the FTP area */
 	static final String USER_ROOT = "userRoot";
 
@@ -172,9 +172,79 @@ final class MailStore {
 		return made(dir);
 	}
 
-	/** the user's private area: in the store, outside the FTP area */
-	FileSource privateOf(String user) throws IOException {
-		return made(root().getChild(PRIVATE_FOLDER).getChild(ShellSettings.folderName(user)));
+	/**
+	 * Where the user's home is in the FTP area, as a path below the FTP server's root: the user's domain folder (the
+	 * suite's {@code primaryRoot} and {@code domainRoot} settings, as the FTP server makes it) and the user's name
+	 * in it: {@code /bringardner.us/tony} for tony@bringardner.us.
+	 */
+	String homePath(String user) {
+		int at = user.lastIndexOf('@');
+		String name = at < 0 ? user : user.substring(0, at);
+		String domain = at < 0 || at == user.length() - 1 ? "" : user.substring(at + 1);
+		if( name.isEmpty() || name.equals(".") || name.equals("..") || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0 ) {
+			name = ShellSettings.folderName(user);
+		}
+		String folder = domain.isEmpty() ? "" : domainFolder(get(FTP_PRIMARY_ROOT), get(FTP_DOMAIN_ROOT), domain);
+		return (folder.equals("/") ? "" : folder) + "/" + name;
+	}
+
+	/** the user's home as the user's shell sees it: HOME is HOME_PATH below the user's root; null when it is not inside it */
+	static String homeBelow(String userRoot, String homePath) {
+		String root = normalized(userRoot);
+		String home = normalized(homePath);
+		if( root.equals("/") ) {
+			return home;
+		}
+		return home.equals(root) ? "/" : home.startsWith(root + "/") ? home.substring(root.length()) : null;
+	}
+
+	private static String normalized(String path) {
+		StringBuilder sb = new StringBuilder();
+		for(String seg : path.trim().replace('\\', '/').split("/")) {
+			if( !seg.isEmpty() ) {
+				sb.append('/').append(seg);
+			}
+		}
+		return sb.length() == 0 ? "/" : sb.toString();
+	}
+
+	/** the folder of a domain below the FTP server's root, from primaryRoot and domainRoot (as the suite's admin gives each user's root) */
+	static String domainFolder(String primaryRoot, String domainRoot, String domain) {
+		String name = domain.toLowerCase(java.util.Locale.ROOT);
+		String p = absolute(primaryRoot);
+		String d = absolute(domainRoot);
+		if( p == null || d == null || d.contains("{name}") ) {
+			return "/" + name;
+		}
+		String path = d.replace("{domain}", name);
+		String[] a = p.split("/");
+		String[] b = d.split("/");
+		StringBuilder base = new StringBuilder();
+		for(int i = 1; i < a.length && i < b.length; i++) {
+			if( b[i].contains("{") || !a[i].equals(b[i]) ) {
+				break;
+			}
+			base.append('/').append(a[i]);
+		}
+		String rel = base.length() == 0 ? path : path.substring(base.length());
+		return rel.isEmpty() ? "/" : rel;
+	}
+
+	private static String absolute(String value) {
+		if( value == null || value.trim().isEmpty() ) {
+			return null;
+		}
+		String v = value.trim().replace('\\', '/');
+		while( v.length() > 1 && v.endsWith("/") ) {
+			v = v.substring(0, v.length() - 1);
+		}
+		return v.startsWith("/") && usableRoot(v) ? v : null;
+	}
+
+	/** the user's home: a folder in the FTP area, made when it is missing (null when the path is not a folder of the area) */
+	FileSource homeOf(String user) throws IOException {
+		FileSource dir = child(ftpFolder(), homePath(user));
+		return dir == null ? null : made(dir);
 	}
 
 	/** true when PATH names a folder below the FTP area (no ".." or "." and no NUL) */

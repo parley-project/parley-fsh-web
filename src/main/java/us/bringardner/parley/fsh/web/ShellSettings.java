@@ -21,9 +21,6 @@ final class ShellSettings {
 	static final String PATHS_PARAM = "parley.fsh.web.serverPaths";
 	static final long DEFAULT_QUOTA_MB = 100;
 
-	/** where a store-backed shell's private area is: HOME, a folder at / named ~ */
-	static final String PRIVATE_MOUNT = "~";
-
 	private final FileSource home;
 	private final long quotaBytes;
 	private final MailStore store;
@@ -34,8 +31,7 @@ final class ShellSettings {
 	}
 
 	/**
-	 * @param store when not null, the files are the mail store's: / is the user's folder of the FTP area, ~ is the
-	 *              user's private area in the store (the size limit is of the private area), and home isn't used
+	 * @param store when not null, the files are the mail store's: / is the user's folder of the FTP area, ~ is the user's own folder in it (no size limit), and home isn't used
 	 */
 	ShellSettings(FileSource home, long quotaBytes, MailStore store) {
 		this.home = home;
@@ -88,11 +84,18 @@ final class ShellSettings {
 			if( access.userRoot == null ) {
 				throw new IOException(user + " has no " + MailStore.USER_ROOT + ": the shell has no files for the user");
 			}
-			// / is the FTP area at the user's root (as the FTP server gives it, with no limit of its own); ~ is the private area
-			FileSource mine = store.privateOf(user);
-			b.root(new ConfinedFileSourceFactory(store.filesOf(access.userRoot), 0, false, "files").root())
-					.mount(PRIVATE_MOUNT, new ConfinedFileSourceFactory(mine, quotaBytes, false, "private").root())
-					.env("HOME", "/" + PRIVATE_MOUNT)
+			// / is the FTP area at the user's root (a limit, as the FTP server's), no size limit of its own; ~ is /DOMAIN/NAME in it
+			FileSource area = store.filesOf(access.userRoot);
+			String below = MailStore.homeBelow(access.userRoot, store.homePath(user));
+			FileSource mine = below == null ? area : MailStore.child(area, below);
+			if( mine == null ) {
+				throw new IOException("The home of " + user + " is not a folder of the FTP area");
+			}
+			if( !mine.isDirectory() && !mine.mkdirs() && !mine.isDirectory() ) {
+				throw new IOException("Can't make the home of " + user);
+			}
+			b.root(new ConfinedFileSourceFactory(area, 0, false, "files").root())
+					.env("HOME", below == null ? "/" : below)
 					.privateFolder(mine);
 		} else {
 			b.root(new ConfinedFileSourceFactory(userFolder(user), quotaBytes, false, "home").root())

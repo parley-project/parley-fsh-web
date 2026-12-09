@@ -35,14 +35,19 @@ public class TestMailStore {
 	}
 
 	@Test
-	public void theFtpAreaAndThePrivateAreasAreApartInTheStore() throws Exception {
-		MailStore s = store("parley.mail.root=" + new File(temp, "mail") + "\n", null);
-		FileSource ftp = s.ftpFolder();
-		assertEquals(new File(temp, "mail/.ftp").getCanonicalPath(), ftp.getCanonicalPath(), "the FTP server's default folder");
-		FileSource mine = s.privateOf("ann@a.test");
-		assertEquals(new File(temp, "mail/.fsh/ann%40a%2Etest").getCanonicalPath(), mine.getCanonicalPath());
-		assertTrue(mine.isDirectory());
-		assertFalse(mine.getCanonicalPath().startsWith(ftp.getCanonicalPath() + File.separator));
+	public void aUsersHomeIsTheirDomainAndNameInTheFtpArea() throws Exception {
+		MailStore s = store("parley.mail.root=" + new File(temp, "mail") + "\nparley.mail.ftp.primaryRoot=/ftp\nparley.mail.ftp.domainRoot=/ftp/{domain}\n", null);
+		assertEquals(new File(temp, "mail/.ftp").getCanonicalPath(), s.ftpFolder().getCanonicalPath(), "the FTP server's default folder");
+		assertEquals("/bringardner.us/tony", s.homePath("tony@Bringardner.us"));
+		FileSource home = s.homeOf("tony@bringardner.us");
+		assertEquals(new File(temp, "mail/.ftp/bringardner.us/tony").getCanonicalPath(), home.getCanonicalPath());
+		assertTrue(home.isDirectory());
+		// (the user's root only limits: the home as that root sees it)
+		assertEquals("/bringardner.us/tony", MailStore.homeBelow("/", "/bringardner.us/tony"));
+		assertEquals("/tony", MailStore.homeBelow("/bringardner.us/", "/bringardner.us/tony"));
+		assertNull(MailStore.homeBelow("/other", "/bringardner.us/tony"));
+		// (a name that is a path never leads out)
+		assertEquals("/x.test/" + ShellSettings.folderName("../evil@x.test").replace("@", "@"), s.homePath("../evil@x.test").equals("/x.test/..") ? "bad" : s.homePath("../evil@x.test"));
 	}
 
 	@Test
