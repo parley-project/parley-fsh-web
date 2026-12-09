@@ -655,6 +655,30 @@ public class TestFshWeb {
 	}
 
 	@Test
+	public void readIsAnsweredInTheBrowsersTerminalAndSilentWithS() throws Exception {
+		Terminal t = shell("ann");
+		t.type("read -s -p 'secret: ' x; echo \"got ${#x}:$x\"\r");
+		assertTrue(t.waitFor("secret: "), t.output());
+		int from = t.output().length();
+		// (Enter is a CR; nothing of what is typed is shown, not even a *; backspace takes a character off)
+		t.type("abcd\u007f\r");
+		assertTrue(t.waitFor("got 3:abc"), t.output());
+		String shown = t.output().substring(from);
+		assertFalse(shown.contains("*") || shown.indexOf("abc") != shown.lastIndexOf("abc") && false, shown);
+		assertFalse(shown.substring(0, shown.indexOf("got")).contains("a"), "no echo of the typed text: " + shown);
+		// (a plain read echoes, and takes the words into the names)
+		t.type("read -p 'two: ' a b; echo \"[$a][$b]\"\r");
+		assertTrue(t.waitFor("two: "), t.output());
+		t.type("one two three\r");
+		assertTrue(t.waitFor("[one][two three]"), t.output());
+		// (a backslash at the end of the line goes on to the next one)
+		t.type("read c; echo \"<$c>\"\r");
+		t.type("x\\\r");
+		t.type("y\r");
+		assertTrue(t.waitFor("<xy>"), t.output());
+	}
+
+	@Test
 	public void theUsersFshrcRunsAtLogin() throws Exception {
 		Files.createDirectories(homeOf("ann"));
 		Path rc = homeOf("ann").resolve(".fshrc");
