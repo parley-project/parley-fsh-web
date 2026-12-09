@@ -188,10 +188,20 @@ public class AuthServlet extends HttpServlet {
 		return Requester.connected(address, req.getLocalPort(), req.isSecure(), Requester.Transport.TCP, SERVER_NAME);
 	}
 
-	/** An Origin header, when the browser sends one, names this site. */
+	/**
+	 * An Origin header, when the browser sends one, names this site. The name and port come from the
+	 * container's view of the request (with HTTP/2 there is no Host header, only the :authority the
+	 * container turns into the server name), with the Host header as a second chance behind a proxy.
+	 */
 	static boolean sameOrigin(HttpServletRequest req) {
 		String origin = req.getHeader("Origin");
 		if( origin == null ) {
+			return true;
+		}
+		String base = req.getScheme() + "://" + req.getServerName();
+		int port = req.getServerPort();
+		boolean standard = (req.isSecure() && port == 443) || (!req.isSecure() && port == 80);
+		if( origin.equals(standard || port <= 0 ? base : base + ":" + port) ) {
 			return true;
 		}
 		String host = req.getHeader("Host");

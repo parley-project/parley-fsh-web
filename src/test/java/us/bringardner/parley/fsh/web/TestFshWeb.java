@@ -282,6 +282,31 @@ public class TestFshWeb {
 	}
 
 	@Test
+	void loginWorksWithoutAHostHeader() throws Exception {
+		// HTTP/2 has no Host header (the container reads :authority), as an HTTP/1.0 request has none
+		String body = "name=ann&password=secret";
+		for(String origin : new String[] { "http://localhost:" + port, "http://127.0.0.1:" + port }) {
+			StringBuilder reply = new StringBuilder();
+			try (java.net.Socket socket = new java.net.Socket("127.0.0.1", port)) {
+				socket.setSoTimeout(10000);
+				String request = "POST /api/login HTTP/1.0\r\nOrigin: " + origin + "\r\nX-Fsh-Web: 1\r\n"
+						+ "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " + body.length() + "\r\n\r\n" + body;
+				socket.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
+				socket.getOutputStream().flush();
+				java.io.InputStream in = socket.getInputStream();
+				byte[] buf = new byte[4096];
+				for(int n = in.read(buf); n > 0; n = in.read(buf)) {
+					reply.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+				}
+			}
+			if( reply.toString().startsWith("HTTP/1.1 200") || reply.toString().startsWith("HTTP/1.0 200") ) {
+				return;
+			}
+		}
+		org.junit.jupiter.api.Assertions.fail("no origin was accepted without a Host header");
+	}
+
+	@Test
 	void sessionAndLogout() throws Exception {
 		assertTrue(get("/api/session", null).body.contains("\"loggedIn\":false"));
 		Reply r = login("ann", "secret");
