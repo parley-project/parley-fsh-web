@@ -655,6 +655,18 @@ public class TestFshWeb {
 	}
 
 	@Test
+	public void aKeyFileIsReadFromTheUsersOwnFolderOnly() throws Exception {
+		Terminal t = shell("ann");
+		t.type("echo key > k.pem\r");
+		t.type("connect sftp host=localhost port=1 user=bob identityFile=~/k.pem implementation=parley /a; echo MARK-A | tr A-Z a-z\r");
+		assertTrue(t.waitFor("mark-a"), t.output());
+		assertFalse(t.output().contains("files of the server"), t.output());
+		t.type("connect sftp host=localhost port=1 user=bob identityFile=../k.pem implementation=parley /b; echo MARK-B | tr A-Z a-z\r");
+		assertTrue(t.waitFor("mark-b"), t.output());
+		assertTrue(t.output().contains("identityFile: files of the server"), t.output());
+	}
+
+	@Test
 	public void aUserNameIsNeverAPath() {
 		assertEquals("ann", ShellSettings.folderName("ann"));
 		assertEquals("%2E%2E%2Fx", ShellSettings.folderName("../x"));
