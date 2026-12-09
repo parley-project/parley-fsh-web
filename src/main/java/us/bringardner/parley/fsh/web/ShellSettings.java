@@ -63,7 +63,7 @@ final class ShellSettings {
 
 	/** the settings of this user's shell */
 	HostedSettings settings(String user, ServerAccess access) throws IOException {
-		FileSource top = new ConfinedFileSourceFactory(userFolder(user), quotaBytes, false).root();
+		FileSource top = new ConfinedFileSourceFactory(userFolder(user), quotaBytes, false, "home").root();
 		HostedSettings.Builder b = HostedSettings.builder().root(top)
 				.env("USER", user)
 				.env("LOGNAME", user)
@@ -80,7 +80,7 @@ final class ShellSettings {
 				continue;
 			}
 			String name = unique(used, "server-" + plain(dir.getName()));
-			b.mount(name, new ConfinedFileSourceFactory(FileSource.of(dir), 0, f.readOnly).root());
+			b.mount(name, new ConfinedFileSourceFactory(FileSource.of(dir), 0, f.readOnly, name).root());
 		}
 		return b.build();
 	}
