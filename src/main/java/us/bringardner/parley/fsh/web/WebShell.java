@@ -32,6 +32,7 @@ final class WebShell {
 	private final Console console;
 	private final SshTerminal term;
 	private final Sink sink;
+	private final Output output = new Output();
 	private volatile long lastActive = System.currentTimeMillis();
 	private volatile boolean closed;
 	private final String address;
@@ -44,7 +45,7 @@ final class WebShell {
 		this.wholeDisk = wholeDisk;
 		this.sink = sink;
 		PipeInput in = new PipeInput(typed);
-		OutputStream out = new Output();
+		OutputStream out = output;
 		term = new SshTerminal(in, out, out, true);
 		Console c = Console.hosted(settings);
 		console = c;
@@ -81,6 +82,8 @@ final class WebShell {
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 			} finally {
+				// (what the shell wrote last, such as "logout", still goes to the browser)
+				output.drain();
 				closed = true;
 				if( wholeDisk ) {
 					LOG.log(System.Logger.Level.INFO, "fsh-web: {0} from {1} ended a shell with the whole server disk", user, address);
@@ -132,18 +135,72 @@ final class WebShell {
 		}
 	}
 
+	/** one thread sends what the shells' outputs have collected */
+	private static final java.util.concurrent.ScheduledExecutorService SENDER = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+		Thread t = new Thread(r, "fsh-web-output");
+		t.setDaemon(true);
+		return t;
+	});
+	private static final int COLLECT_MS = 3;
+	private static final int COLLECT_MAX = 16 * 1024;
+
+	/**
+	 * The shell's output, sent in few messages: the terminal writes a character at a time, and a
+	 * WebSocket message (and TLS record) for each is slow over a real network (a pasted line showed
+	 * only a few characters per key). What is written is collected for a few milliseconds and sent as
+	 * one message.
+	 */
 	private final class Output extends OutputStream {
+		private final java.io.ByteArrayOutputStream pending = new java.io.ByteArrayOutputStream();
+		private boolean scheduled;
+
 		@Override
 		public void write(int b) throws IOException {
 			write(new byte[] { (byte) b }, 0, 1);
 		}
 
 		@Override
-		public void write(byte[] b, int off, int len) throws IOException {
-			if( len > 0 && !closed ) {
-				byte[] copy = new byte[len];
-				System.arraycopy(b, off, copy, 0, len);
-				sink.send(copy);
+		public synchronized void write(byte[] b, int off, int len) throws IOException {
+			if( len <= 0 || closed ) {
+				return;
+			}
+			pending.write(b, off, len);
+			if( pending.size() >= COLLECT_MAX ) {
+				sendPending();
+			} else if( !scheduled ) {
+				scheduled = true;
+				SENDER.schedule(this::timed, COLLECT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+			}
+		}
+
+		private void timed() {
+			try {
+				sendPending();
+			} catch (IOException e) {
+				// the browser is gone: the socket's close ends the shell
+			}
+		}
+
+		/** (the terminal flushes after every character: that is what is collected, so a flush waits for the timer) */
+		@Override
+		public void flush() {
+			// sent by the timer, a few milliseconds later
+		}
+
+		private void drain() {
+			try {
+				sendPending();
+			} catch (IOException e) {
+				// the browser is gone
+			}
+		}
+
+		private synchronized void sendPending() throws IOException {
+			scheduled = false;
+			if( pending.size() > 0 && !closed ) {
+				byte[] data = pending.toByteArray();
+				pending.reset();
+				sink.send(data);
 			}
 		}
 	}

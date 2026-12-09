@@ -183,6 +183,11 @@ public class TestFshWeb {
 		final CountDownLatch closed = new CountDownLatch(1);
 		volatile CloseReason reason;
 		volatile Session session;
+		final java.util.concurrent.atomic.AtomicInteger count = new java.util.concurrent.atomic.AtomicInteger();
+
+		int messages() {
+			return count.get();
+		}
 
 		@Override
 		public void onOpen(Session s, EndpointConfig config) {
@@ -193,6 +198,7 @@ public class TestFshWeb {
 				public void onMessage(ByteBuffer b) {
 					byte[] data = new byte[b.remaining()];
 					b.get(data);
+					count.incrementAndGet();
 					synchronized (text) {
 						text.append(new String(data, StandardCharsets.UTF_8));
 						text.notifyAll();
@@ -355,6 +361,20 @@ public class TestFshWeb {
 		assertTrue(t.waitFor("hello-42\r\n"), t.output());
 		t.type("mkdir work && cd work && pwd; echo at-$((1+1))\r");
 		assertTrue(t.waitFor("/work\r\n"), t.output());
+	}
+
+	@Test
+	void aPastedLineIsShownAtOnce() throws Exception {
+		Terminal t = shell();
+		String pasted = "echo java -cp \"/opt/parley/servers/lib/*\" us.bringardner.parley.net.server.FileUserRegistry 'abc' " + "abcdefghij".repeat(8);
+		// one message, as a paste is, and no key after it
+		int before = t.messages();
+		t.type(pasted);
+		assertTrue(t.waitFor(pasted), "the pasted line is shown without more keys: " + t.output());
+		t.type("\n");
+		assertTrue(t.waitFor("abcdefghij".repeat(8) + "\r\n"), t.output());
+		// few messages, not one for each character
+		assertTrue(t.messages() - before < pasted.length() / 4, "messages: " + (t.messages() - before));
 	}
 
 	@Test
