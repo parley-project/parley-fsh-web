@@ -664,6 +664,12 @@ public class TestFshWeb {
 		t.type("connect sftp host=localhost port=1 user=bob identityFile=../k.pem implementation=parley /b; echo MARK-B | tr A-Z a-z\r");
 		assertTrue(t.waitFor("mark-b"), t.output());
 		assertTrue(t.output().contains("identityFile: files of the server"), t.output());
+		// a saved connection holds the path on the server: it connects again from the same file
+		String real = homeOf("ann").resolve("k.pem").toString();
+		t.type("connect sftp host=localhost port=1 user=bob identityFile=" + real + " implementation=parley /d; echo MARK-D | tr A-Z a-z\r");
+		assertTrue(t.waitFor("mark-d"), t.output());
+		assertFalse(t.output().contains("No such file"), t.output());
+		assertEquals(1, t.output().split("identityFile: files of the server", -1).length-1, t.output());
 	}
 
 	@Test
