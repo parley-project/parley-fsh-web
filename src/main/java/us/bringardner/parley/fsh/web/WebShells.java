@@ -82,7 +82,7 @@ final class WebShells {
 	void shutdown() {
 		timer.shutdownNow();
 		for(Entry e : new ArrayList<>(shells)) {
-			e.shell.close();
+			e.shell.closeForShutdown();
 		}
 		shells.clear();
 	}

@@ -35,6 +35,8 @@ final class WebShell {
 	private final Output output = new Output();
 	private volatile long lastActive = System.currentTimeMillis();
 	private volatile boolean closed;
+	/** the web app is stopping: the socket is not told (its classes are gone; the container closes it) */
+	private volatile boolean quiet;
 	/** the browser's terminal is behind: the shell's output waits (see flow) */
 	private volatile boolean paused;
 	private final String address;
@@ -92,7 +94,9 @@ final class WebShell {
 				if( wholeDisk ) {
 					LOG.log(System.Logger.Level.INFO, "fsh-web: {0} from {1} ended a shell with the whole server disk", user, address);
 				}
-				sink.ended();
+				if( !quiet ) {
+					sink.ended();
+				}
 			}
 		}, "fsh-web-watch-" + user);
 		watcher.setDaemon(true);
@@ -141,6 +145,12 @@ final class WebShell {
 
 	boolean isClosed() {
 		return closed;
+	}
+
+	/** End the shell because the web app is stopping. */
+	void closeForShutdown() {
+		quiet = true;
+		close();
 	}
 
 	/** End the shell (the browser left or it sat idle). */
