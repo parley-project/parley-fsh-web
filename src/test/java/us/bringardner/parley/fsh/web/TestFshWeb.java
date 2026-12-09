@@ -679,6 +679,39 @@ public class TestFshWeb {
 	}
 
 	@Test
+	public void readsTimeoutCountAndDelimiterWorkInTheBrowsersTerminal() throws Exception {
+		Terminal t = shell("ann");
+		// -t: Enter answers at once (not after the time); no answer ends with status 142 and what was typed
+		long start = System.currentTimeMillis();
+		t.type("read -t 20 -p 'a: ' x; echo \"s=$? [$x]\"\r");
+		assertTrue(t.waitFor("a: "), t.output());
+		t.type("hi\r");
+		assertTrue(t.waitFor("s=0 [hi]"), t.output());
+		assertTrue(System.currentTimeMillis() - start < 15_000, "Enter ended the read before the time");
+		t.type("read -t 1 -p 'b: ' x; echo \"s=$? [$x]\"\r");
+		assertTrue(t.waitFor("b: "), t.output());
+		t.type("ab");
+		assertTrue(t.waitFor("s=142 [ab]"), t.output());
+		// -n: after 3 characters, with no Enter; Enter ends it earlier
+		t.type("read -n 3 -p 'c: ' x; echo \" [$x]\"\r");
+		assertTrue(t.waitFor("c: "), t.output());
+		t.type("abcdef");
+		assertTrue(t.waitFor(" [abc]"), t.output());
+		// the rest of what was typed (def) went to the next prompt: finish that line
+		t.type("\r");
+		// -N: Enter is a character
+		t.type("read -N 3 -p 'd: ' x; echo \"<$x>\"\r");
+		assertTrue(t.waitFor("d: "), t.output());
+		t.type("a\rb");
+		assertTrue(t.waitFor("<a\r\nb>") || t.output().contains("<a\nb>"), t.output());
+		// -d: the line ends at the delimiter; Enter is only a character
+		t.type("read -d ';' -p 'e: ' x; echo \" {$x}\"\r");
+		assertTrue(t.waitFor("e: "), t.output());
+		t.type("one two;");
+		assertTrue(t.waitFor(" {one two}"), t.output());
+	}
+
+	@Test
 	public void theUsersFshrcRunsAtLogin() throws Exception {
 		Files.createDirectories(homeOf("ann"));
 		Path rc = homeOf("ann").resolve(".fshrc");
