@@ -632,10 +632,10 @@ public class TestFshWeb {
 			t.type("yes\r");
 			assertTrue(t.waitFor("is trusted now"), t.output());
 			t.type("connect sftp host=localhost port=" + port + " user=bob password=pw implementation=parley /remote; connect -s /remote r1\r");
-			assertTrue(t.waitFor("[ref/prompt]"), t.output());
-			// the answer is typed at the terminal: it is echoed and ends with Enter
-			t.type("prompt\r");
+			// a hosted shell never keeps a secret on the server: it is saved as a prompt, with no question
 			assertTrue(t.waitFor("saved /remote as r1"), t.output());
+			assertTrue(t.output().contains("saved as a prompt"), t.output());
+			assertFalse(t.output().contains("[ref/prompt]"), t.output());
 			assertTrue(java.nio.file.Files.exists(homeOf("ann").resolve(".parley/fsh/connections/r1.properties")), t.output());
 			// the saved connection connects again (its known_hosts is this shell's own)
 			t.type("disconnect /remote; connect r1 && echo again-ok | tr a-z A-Z\r");
@@ -733,15 +733,14 @@ public class TestFshWeb {
 		t.type("connect sftp host=localhost port=1 user=bob identityFile=~/k.pem implementation=parley /a; echo MARK-A | tr A-Z a-z\r");
 		assertTrue(t.waitFor("mark-a"), t.output());
 		assertFalse(t.output().contains("files of the server"), t.output());
+		// a path of the shell's own file system is that file: .. stops at the top, / is the top
 		t.type("connect sftp host=localhost port=1 user=bob identityFile=../k.pem implementation=parley /b; echo MARK-B | tr A-Z a-z\r");
 		assertTrue(t.waitFor("mark-b"), t.output());
-		assertTrue(t.output().contains("identityFile: files of the server"), t.output());
-		// a saved connection holds the path on the server: it connects again from the same file
-		String real = homeOf("ann").resolve("k.pem").toString();
-		t.type("connect sftp host=localhost port=1 user=bob identityFile=" + real + " implementation=parley /d; echo MARK-D | tr A-Z a-z\r");
+		t.type("connect sftp host=localhost port=1 user=bob identityFile=/k.pem implementation=parley /d; echo MARK-D | tr A-Z a-z\r");
 		assertTrue(t.waitFor("mark-d"), t.output());
 		assertFalse(t.output().contains("No such file"), t.output());
-		assertEquals(1, t.output().split("identityFile: files of the server", -1).length-1, t.output());
+		assertFalse(t.output().contains("files of the server"), t.output());
+		assertFalse(t.output().contains(homeOf("ann").toString()), "the server's path is never shown: " + t.output());
 	}
 
 	@Test
