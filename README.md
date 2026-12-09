@@ -13,6 +13,9 @@ fsh, the Parley shell, in a browser. A war for Tomcat 10.1 or later: a login pag
   the session cookie is HttpOnly and SameSite=Strict; the WebSocket needs the session, the page's
   origin and the session's CSRF token.
 - `parley.fsh.web.maxShells` (20) and `parley.fsh.web.idleMinutes` (30) limit the shells.
+- The look is the Parley look of parley-mail-admin and parley-files-viewer, from parley-brand (`/parley-look/`): a Look & feel
+  button opens a dialog with the themes (the terminal takes the theme's colours, with an ANSI set for dark or light
+  backgrounds) and the font size; the browser remembers the choice.
 - `edit` (Scribe and vi), `browse` and `view` run full screen in the page, on the session's own terminal.
 
 Build: `mvn package` gives `target/parley-fsh-web.war`.

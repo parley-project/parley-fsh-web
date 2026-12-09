@@ -6,20 +6,23 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; frame-ancestors 'none'">
 <title>fsh</title>
 <link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="parley-look/look.css">
 <link rel="stylesheet" href="app.css">
 </head>
-<body>
+<body class="parley-look-page">
 <form id="login" hidden>
 	<h1>fsh</h1>
 	<label>Name <input id="name" name="name" autocomplete="username" autofocus required></label>
 	<label>Password <input id="password" name="password" type="password" autocomplete="current-password" required></label>
-	<button type="submit">Log in</button>
+	<button type="submit" class="parley-look-button">Log in</button>
 	<p id="error" role="alert"></p>
+	<div id="loginLook"></div>
 </form>
 <div id="shell" hidden>
-	<header><span id="who"></span> <button id="logout" type="button">Log out</button> <span id="state"></span></header>
+	<header><span id="who"></span> <span id="look"></span> <button id="logout" type="button" class="parley-look-button">Log out</button> <span id="state"></span></header>
 	<div id="terminal"></div>
 </div>
+<script src="parley-look/look.js"></script>
 <script src="vendor/xterm.js"></script>
 <script src="vendor/addon-fit.js"></script>
 <script src="app.js"></script>

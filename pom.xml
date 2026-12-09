@@ -54,6 +54,12 @@
 			<version>${project.version}</version>
 		</dependency>
 		<dependency>
+			<!-- the Parley look: /parley-look/look.js and look.css, and the themes -->
+			<groupId>us.bringardner.parley</groupId>
+			<artifactId>parley-brand</artifactId>
+			<version>${project.version}</version>
+		</dependency>
+		<dependency>
 			<groupId>us.bringardner.parley</groupId>
 			<artifactId>parley-iam</artifactId>
 			<version>${project.version}</version>

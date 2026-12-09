@@ -4,6 +4,53 @@
 	var csrf = null, ws = null, term = null, fit = null;
 	var $ = function (id) { return document.getElementById(id); };
 
+	// ---------------------------------------------------------------- look and feel
+	// The theme colours the terminal too: its background is the theme's field colour, its text the field
+	// text, its cursor the accent and its selection the theme's. The 16 ANSI colours have a set for dark
+	// and one for light backgrounds, chosen by how light the field colour is, so ls colours and errors
+	// stay readable on every theme.
+	var ANSI_DARK = ['#3b3b3b', '#f4685b', '#7cd66f', '#e5c14a', '#6aa7f0', '#cf86e0', '#56d4d0', '#d8d8d8',
+		'#6b6b6b', '#ff8a7d', '#98ee8c', '#f3d86a', '#8bbcff', '#e3a3f0', '#7fe6e2', '#ffffff'];
+	var ANSI_LIGHT = ['#1e1e1e', '#b3261e', '#2e7d32', '#8a6d00', '#1f5fbf', '#8e24aa', '#00697c', '#707070',
+		'#444444', '#d93025', '#388e3c', '#a07800', '#2f74d0', '#a042c0', '#00838f', '#8a8a8a'];
+	var NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
+	var fontSize = 14, lookTheme = null;
+
+	function lightness(hex) {
+		var n = parseInt(hex.slice(1), 16);
+		return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+	}
+
+	function termTheme() {
+		var c = lookTheme ? lookTheme.colors : null;
+		if (!c) { return {}; }
+		var ansi = lightness(c.field) < 0.5 ? ANSI_DARK : ANSI_LIGHT;
+		var t = { background: c.field, foreground: c.fieldText, cursor: c.accent, cursorAccent: c.field,
+			selectionBackground: c.selection, selectionForeground: c.selectionText };
+		NAMES.forEach(function (n, i) { t[n] = ansi[i]; t['bright' + n.charAt(0).toUpperCase() + n.slice(1)] = ansi[i + 8]; });
+		return t;
+	}
+
+	function lookChanged() {
+		if (!term) { return; }
+		term.options.theme = termTheme();
+		term.options.fontSize = fontSize;
+		fit.fit();
+		sendSize();
+	}
+
+	// (the page still works, in its own colours, if the look's files are not there)
+	(typeof ParleyLook === 'undefined' ? { init: function () { return Promise.resolve(); }, button: function () { return document.createTextNode(''); } } : ParleyLook).init({
+		settings: [{ key: 'fontSize', label: 'Font size', type: 'number', min: 8, max: 32, step: 1, default: 14,
+			apply: function (value) { fontSize = value; lookChanged(); } }],
+		onTheme: function (theme) { lookTheme = theme; lookChanged(); }
+	}).then(function () {
+		if (typeof ParleyLook !== 'undefined') {
+			$('look').appendChild(ParleyLook.button());
+			$('loginLook').appendChild(ParleyLook.button());
+		}
+	});
+
 	function api(path, options) {
 		options = options || {};
 		options.headers = Object.assign({ 'X-Fsh-Web': '1' }, options.headers || {});
@@ -27,7 +74,7 @@
 
 	function openShell() {
 		if (!term) {
-			term = new Terminal({ cursorBlink: true, fontSize: 14, convertEol: false, scrollback: 5000 });
+			term = new Terminal({ cursorBlink: true, fontSize: fontSize, theme: termTheme(), minimumContrastRatio: 4, convertEol: false, scrollback: 5000 });
 			fit = new FitAddon.FitAddon();
 			term.loadAddon(fit);
 			term.open($('terminal'));
