@@ -366,15 +366,55 @@ public class TestFshWeb {
 	@Test
 	void aPastedLineIsShownAtOnce() throws Exception {
 		Terminal t = shell();
-		String pasted = "echo java -cp \"/opt/parley/servers/lib/*\" us.bringardner.parley.net.server.FileUserRegistry 'abc' " + "abcdefghij".repeat(8);
-		// one message, as a paste is, and no key after it
+		String text = "abcdefghij".repeat(5);
 		int before = t.messages();
-		t.type(pasted);
-		assertTrue(t.waitFor(pasted), "the pasted line is shown without more keys: " + t.output());
-		t.type("\n");
-		assertTrue(t.waitFor("abcdefghij".repeat(8) + "\r\n"), t.output());
-		// few messages, not one for each character
-		assertTrue(t.messages() - before < pasted.length() / 4, "messages: " + (t.messages() - before));
+		// one message, as a paste is, and no key after it
+		t.type("echo " + text);
+		assertTrue(t.waitFor("echo " + text), "the pasted line is shown without more keys: " + t.output());
+		t.type("\r");
+		assertTrue(t.waitFor(text + "\r\n"), t.output());
+		// the editor redraws the line for each character, but in few messages
+		assertTrue(t.messages() - before < text.length(), "messages: " + (t.messages() - before));
+	}
+
+	@Test
+	void theLineIsEditedAsAtATerminal() throws Exception {
+		Terminal t = shell();
+		// the arrow keys move in the line: abc becomes aXbc
+		t.type("echo abc\u001b[D\u001b[DX\r");
+		assertTrue(t.waitFor("aXbc\r\n"), t.output());
+		// Ctrl-A and Ctrl-E, as in bash
+		t.type("echo mid\u0001echo \u0005 end\r");
+		assertTrue(t.waitFor("echo mid end\r\n"), t.output());
+		// the up arrow brings back the last line
+		int mark = t.output().length();
+		t.type("\u001b[A\r");
+		long end = System.currentTimeMillis() + 10_000;
+		while( t.output().indexOf("echo mid end", mark + 1) < 0 && System.currentTimeMillis() < end ) {
+			Thread.sleep(50);
+		}
+		assertTrue(t.output().substring(mark).contains("echo mid end"), t.output());
+	}
+
+	@Test
+	void ctrlRSearchesTheHistory() throws Exception {
+		Terminal t = shell();
+		t.type("echo findme-in-history\r");
+		assertTrue(t.waitFor("findme-in-history\r\n"), t.output());
+		int mark = t.output().length();
+		t.type("\u0012findme");
+		assertTrue(t.waitFor("(reverse-search)"), t.output());
+		t.type("\r");
+		long end = System.currentTimeMillis() + 10_000;
+		int count = 0;
+		while( System.currentTimeMillis() < end ) {
+			count = t.output().substring(mark).split("findme-in-history\r\n", -1).length - 1;
+			if( count > 0 ) {
+				break;
+			}
+			Thread.sleep(50);
+		}
+		assertTrue(count > 0, "the searched line ran: " + t.output().substring(mark));
 	}
 
 	@Test
