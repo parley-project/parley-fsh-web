@@ -84,7 +84,8 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 			}
 		}
 		ctx.setAttribute(SERVER_PATHS, offered);
-		shells = new WebShells(intParam(ctx, "parley.fsh.web.maxShells", 20), intParam(ctx, "parley.fsh.web.idleMinutes", 30));
+		shells = new WebShells(intParam(ctx, "parley.fsh.web.maxShells", 20), intParam(ctx, "parley.fsh.web.idleMinutes", 30),
+				intParam(ctx, "parley.fsh.web.maxIdleMinutes", WebShells.DEFAULT_MAX_IDLE_MINUTES));
 		ctx.setAttribute(SHELLS, shells);
 
 		ServerContainer container = (ServerContainer) ctx.getAttribute("jakarta.websocket.server.ServerContainer");

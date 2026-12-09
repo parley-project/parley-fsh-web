@@ -31,6 +31,10 @@ public class ShellEndpoint extends Endpoint {
 	private static final String USER = "fsh.user";
 	private static final String ACCESS = "fsh.access";
 	private static final String ADDRESS = "fsh.address";
+	private static final String HTTP_SESSION = "fsh.httpSession";
+	/** (how long beyond the shell's idle time the login stays: a keep-alive from the page keeps it while the user is active) */
+	private static final int SESSION_EXTRA_MINUTES = 10;
+	private static final Pattern TIMEOUT = Pattern.compile("\"timeout\"\\s*:\\s*(\\d{1,6})");
 	private static final Pattern RESIZE = Pattern.compile("\"cols\"\\s*:\\s*(\\d{1,4}).*?\"rows\"\\s*:\\s*(\\d{1,4})", Pattern.DOTALL);
 
 	private final ServletContext context;
@@ -58,6 +62,7 @@ public class ShellEndpoint extends Endpoint {
 				if( tokens != null && tokens.size() == 1 && AuthServlet.csrfOk(session, tokens.get(0))
 						&& originOk(request, (List<String>) context.getAttribute(FshWebListener.ORIGINS)) ) {
 					config.getUserProperties().put(SESSION_ID, session.getId());
+					config.getUserProperties().put(HTTP_SESSION, session);
 					config.getUserProperties().put(USER, session.getAttribute(AuthServlet.USER).toString());
 					Object access = session.getAttribute(AuthServlet.ACCESS);
 					config.getUserProperties().put(ACCESS, access instanceof ServerAccess ? access : ServerAccess.NONE);
@@ -142,6 +147,11 @@ public class ShellEndpoint extends Endpoint {
 		ws.addMessageHandler(String.class, new MessageHandler.Whole<String>() {
 			@Override
 			public void onMessage(String text) {
+				Matcher t = TIMEOUT.matcher(text);
+				if( t.find() ) {
+					timeout(config, s, shells, Integer.parseInt(t.group(1)));
+					return;
+				}
 				if( text.contains("\"flow\"") ) {
 					s.flow(!text.contains("pause"));
 					return;
@@ -153,6 +163,23 @@ public class ShellEndpoint extends Endpoint {
 			}
 		});
 		s.start();
+	}
+
+	/** The user's choice of how long the shell may sit idle (minutes): the server's most is the limit. The login outlasts it. */
+	private static void timeout(EndpointConfig config, WebShell s, WebShells shells, int minutes) {
+		if( shells == null ) {
+			return;
+		}
+		long ms = shells.idleFor(minutes);
+		s.setIdleMs(ms);
+		Object http = config.getUserProperties().get(HTTP_SESSION);
+		if( http instanceof HttpSession ) {
+			try {
+				((HttpSession) http).setMaxInactiveInterval((int) Math.min(Integer.MAX_VALUE, ms / 1000 + SESSION_EXTRA_MINUTES * 60L));
+			} catch (IllegalStateException e) {
+				// the login ended meanwhile
+			}
+		}
 	}
 
 	@Override

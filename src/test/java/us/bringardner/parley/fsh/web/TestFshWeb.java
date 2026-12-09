@@ -90,6 +90,7 @@ public class TestFshWeb {
 		tomcat.setPort(0);
 		tomcat.getConnector();
 		Context ctx = tomcat.addContext("", base.toString());
+		outerContext = ctx;
 		ctx.getServletContext().setAttribute(FshWebListener.REGISTRY, registry);
 		ctx.addParameter(ShellSettings.HOME_PARAM, base.resolve("home").toString());
 		ctx.addParameter(ShellSettings.PATHS_PARAM, serverRw + "," + serverRo);
@@ -255,6 +256,8 @@ public class TestFshWeb {
 		container.connectToServer(t, cfg, URI.create("ws://localhost:" + port + "/ws/shell" + (csrf == null ? "" : "?csrf=" + csrf)));
 		return t;
 	}
+
+	private Context outerContext;
 
 	private Terminal shell() throws Exception {
 		return shell("ann");
@@ -472,6 +475,38 @@ public class TestFshWeb {
 		assertTrue(t.output().length() - before < 20000, "the output went on while the terminal was behind");
 		t.session.getBasicRemote().sendText("{\"flow\":\"resume\"}");
 		assertTrue(t.waitFor("done-42\r\n"), t.output());
+	}
+
+	@Test
+	void theSessionJsonOffersTheIdleTimes() throws Exception {
+		Reply r = login("ann", "secret");
+		assertTrue(r.body.contains("\"idleMinutes\":30"), r.body);
+		assertTrue(r.body.contains("\"maxIdleMinutes\":480"), r.body);
+		assertTrue(get("/api/session", r.cookie).body.contains("\"maxIdleMinutes\":480"));
+	}
+
+	@Test
+	void theUsersChoiceOfIdleTimeIsKeptWithinTheServersMost() throws Exception {
+		Terminal t = shell();
+		java.util.function.LongSupplier idle = () -> {
+			WebShells shells = (WebShells) outerContext.getServletContext().getAttribute(FshWebListener.SHELLS);
+			return shells.shells().get(0).getIdleMs();
+		};
+		assertEquals(30 * 60_000L, idle.getAsLong(), "the server's idle time until the user chooses");
+		t.session.getBasicRemote().sendText("{\"timeout\":120}");
+		waitUntil(() -> idle.getAsLong() == 120 * 60_000L);
+		t.session.getBasicRemote().sendText("{\"timeout\":999999}");
+		waitUntil(() -> idle.getAsLong() == 480 * 60_000L);
+		t.session.getBasicRemote().sendText("{\"timeout\":0}");
+		waitUntil(() -> idle.getAsLong() == 60_000L);
+	}
+
+	private static void waitUntil(java.util.function.BooleanSupplier ok) throws InterruptedException {
+		long end = System.currentTimeMillis() + 10_000;
+		while( !ok.getAsBoolean() && System.currentTimeMillis() < end ) {
+			Thread.sleep(25);
+		}
+		assertTrue(ok.getAsBoolean(), "not in 10 seconds");
 	}
 
 	@Test

@@ -34,6 +34,8 @@ final class WebShell {
 	private final Sink sink;
 	private final Output output = new Output();
 	private volatile long lastActive = System.currentTimeMillis();
+	/** how long it may sit idle (no keys) before it is closed; set when it is added to the registry */
+	private volatile long idleMs;
 	private volatile boolean closed;
 	/** the web app is stopping: the socket is not told (its classes are gone; the container closes it) */
 	private volatile boolean quiet;
@@ -68,6 +70,14 @@ final class WebShell {
 
 	String getUser() {
 		return user;
+	}
+
+	long getIdleMs() {
+		return idleMs;
+	}
+
+	void setIdleMs(long idleMs) {
+		this.idleMs = idleMs;
 	}
 
 	long getLastActive() {

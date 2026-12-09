@@ -29,6 +29,12 @@
 		<param-value>30</param-value>
 	</context-param>
 
+	<!-- The most minutes of idle time a user may choose in the page's Look and feel dialog (the default is idleMinutes) -->
+	<context-param>
+		<param-name>parley.fsh.web.maxIdleMinutes</param-name>
+		<param-value>480</param-value>
+	</context-param>
+
 	<listener>
 		<listener-class>us.bringardner.parley.fsh.web.FshWebListener</listener-class>
 	</listener>

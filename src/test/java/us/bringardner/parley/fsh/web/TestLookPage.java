@@ -49,5 +49,7 @@ public class TestLookPage {
 		assertTrue(js.contains("term.options.theme"));
 		assertTrue(js.contains("ParleyLook") && js.contains(".init({"));
 		assertTrue(js.contains("key: 'fontSize'"));
+		assertTrue(js.contains("key: 'fontFamily'"));
+		assertTrue(js.contains("key: 'timeout'"));
 	}
 }

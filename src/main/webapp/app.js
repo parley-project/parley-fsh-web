@@ -16,6 +16,23 @@
 	var NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
 	var fontSize = 14, lookTheme = null;
 
+	// Font families the user may choose: each a stack that falls back to the next font that is installed.
+	var FONTS = {
+		'default': 'ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace',
+		'menlo': 'Menlo, Monaco, "DejaVu Sans Mono", monospace',
+		'consolas': 'Consolas, "Lucida Console", "DejaVu Sans Mono", monospace',
+		'dejavu': '"DejaVu Sans Mono", "Bitstream Vera Sans Mono", monospace',
+		'courier': '"Courier New", Courier, monospace',
+		'lucida': '"Lucida Console", "Lucida Sans Typewriter", monospace'
+	};
+	var fontFamily = FONTS['default'];
+
+	// How long the shell may sit with no keys before it is closed (the server's most is the limit), and the
+	// keep-alive that lets the login follow what the user types.
+	var TIMEOUTS = [['15', '15 minutes'], ['30', '30 minutes'], ['60', '1 hour'], ['120', '2 hours'], ['240', '4 hours'], ['480', '8 hours']];
+	var timeoutMinutes = 30, lastKey = 0, lastPing = 0, pinger = null;
+	var KEEPALIVE_MS = 4 * 60 * 1000;
+
 	function lightness(hex) {
 		var n = parseInt(hex.slice(1), 16);
 		return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
@@ -35,14 +52,60 @@
 		if (!term) { return; }
 		term.options.theme = termTheme();
 		term.options.fontSize = fontSize;
+		term.options.fontFamily = fontFamily;
 		fit.fit();
 		sendSize();
 	}
 
+	var timeoutSetting = { key: 'timeout', label: 'Session timeout', type: 'choice', default: '30',
+		options: TIMEOUTS.map(function (t) { return { value: t[0], label: t[1] }; }),
+		apply: function (value) { timeoutMinutes = Number(value); sendTimeout(); } };
+
+	/** The idle time the user chose goes to the server (it limits it), when the shell is open and when it is changed. */
+	function sendTimeout() {
+		if (ws && ws.readyState === WebSocket.OPEN) {
+			ws.send(JSON.stringify({ timeout: timeoutMinutes }));
+		}
+	}
+
+	/** The choices the server allows: not more than its most. */
+	function limitTimeouts(session) {
+		var most = session && session.maxIdleMinutes;
+		if (most) {
+			timeoutSetting.options = TIMEOUTS.filter(function (t) { return Number(t[0]) <= most; })
+				.map(function (t) { return { value: t[0], label: t[1] }; });
+			if (timeoutMinutes > most) { timeoutMinutes = most; }
+		}
+	}
+
+	/** While the user types the login is kept: a request now and then (typing alone never reaches the server's login). */
+	function keepAlive() {
+		if (pinger !== null) { return; }
+		pinger = setInterval(function () {
+			if (lastKey > lastPing) {
+				lastPing = Date.now();
+				api('session').then(function (r) { return r.json(); }).then(function (j) {
+					if (j && j.loggedIn === false) { show(j); }
+				}).catch(function () { /* the next one tries again */ });
+			}
+		}, KEEPALIVE_MS);
+	}
+
+	function stopKeepAlive() {
+		if (pinger !== null) { clearInterval(pinger); pinger = null; }
+	}
+
 	// (the page still works, in its own colours, if the look's files are not there)
 	(typeof ParleyLook === 'undefined' ? { init: function () { return Promise.resolve(); }, button: function () { return document.createTextNode(''); } } : ParleyLook).init({
-		settings: [{ key: 'fontSize', label: 'Font size', type: 'number', min: 8, max: 32, step: 1, default: 14,
-			apply: function (value) { fontSize = value; lookChanged(); } }],
+		settings: [
+			{ key: 'fontSize', label: 'Font size', type: 'number', min: 8, max: 32, step: 1, default: 14,
+				apply: function (value) { fontSize = value; lookChanged(); } },
+			{ key: 'fontFamily', label: 'Font', type: 'choice', default: 'default',
+				options: [{ value: 'default', label: 'System monospace' }, { value: 'menlo', label: 'Menlo' }, { value: 'consolas', label: 'Consolas' },
+					{ value: 'dejavu', label: 'DejaVu Sans Mono' }, { value: 'courier', label: 'Courier New' }, { value: 'lucida', label: 'Lucida Console' }],
+				apply: function (value) { fontFamily = FONTS[value] || FONTS['default']; lookChanged(); } },
+			timeoutSetting
+		],
 		onTheme: function (theme) { lookTheme = theme; lookChanged(); }
 	}).then(function () {
 		if (typeof ParleyLook !== 'undefined') {
@@ -63,11 +126,13 @@
 		$('login').hidden = loggedIn;
 		$('shell').hidden = !loggedIn;
 		if (loggedIn) {
+			limitTimeouts(session);
 			csrf = session.csrf;
 			$('who').textContent = session.user;
 			openShell();
 		} else {
 			csrf = null;
+			stopKeepAlive();
 			$('name').focus();
 		}
 	}
@@ -79,6 +144,7 @@
 			term.loadAddon(fit);
 			term.open($('terminal'));
 			term.onData(function (data) {
+				lastKey = Date.now();
 				if (ws && ws.readyState === WebSocket.OPEN) {
 					ws.send(new TextEncoder().encode(data));
 				}
@@ -91,7 +157,7 @@
 		ws = new WebSocket(scheme + '//' + location.host + base + 'ws/shell?csrf=' + encodeURIComponent(csrf));
 		ws.binaryType = 'arraybuffer';
 		$('state').textContent = 'connecting';
-		ws.onopen = function () { $('state').textContent = ''; sendSize(); term.focus(); };
+		ws.onopen = function () { $('state').textContent = ''; sendSize(); sendTimeout(); keepAlive(); term.focus(); };
 		// The terminal draws more slowly than a command can write (ls -lR / froze the page): when
 		// what it was given and has not drawn yet is large, the server is asked to wait.
 		var behind = 0, paused = false, HIGH = 512 * 1024, LOW = 128 * 1024;

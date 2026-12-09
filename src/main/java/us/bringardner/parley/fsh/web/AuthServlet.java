@@ -24,7 +24,7 @@ import us.bringardner.parley.iam.permission.BasicParleyPermission;
 /**
  * Login, logout and who is logged in:
  * <ul>
- * <li>GET /api/session: {"loggedIn":false} or {"loggedIn":true,"user":"..","csrf":".."}</li>
+ * <li>GET /api/session: {"loggedIn":false} or {"loggedIn":true,"user":"..","csrf":"..","idleMinutes":30,"maxIdleMinutes":480}</li>
  * <li>POST /api/login (form fields name and password, header X-Fsh-Web): logs in with the
  * user registry; the user needs the {@code shell} permission</li>
  * <li>POST /api/logout (header X-Fsh-Csrf): ends the login and its shells</li>
@@ -67,7 +67,7 @@ public class AuthServlet extends HttpServlet {
 		if( user == null ) {
 			json(resp, 200, "{\"loggedIn\":false}");
 		} else {
-			json(resp, 200, "{\"loggedIn\":true,\"user\":" + quote(user.toString()) + ",\"csrf\":" + quote((String) session.getAttribute(CSRF)) + "}");
+			json(resp, 200, loggedIn(user.toString(), (String) session.getAttribute(CSRF)));
 		}
 	}
 
@@ -194,7 +194,14 @@ public class AuthServlet extends HttpServlet {
 			access = access.withUserRoot(userRoot);
 		}
 		session.setAttribute(ACCESS, access);
-		json(resp, 200, "{\"loggedIn\":true,\"user\":" + quote(user) + ",\"csrf\":" + quote(csrf) + "}");
+		json(resp, 200, loggedIn(user, csrf));
+	}
+
+	/** (the page offers the user's choices of idle time up to the server's most) */
+	private String loggedIn(String user, String csrf) {
+		WebShells shells = (WebShells) getServletContext().getAttribute(FshWebListener.SHELLS);
+		String idle = shells == null ? "" : ",\"idleMinutes\":" + shells.idleMinutes() + ",\"maxIdleMinutes\":" + shells.maxIdleMinutes();
+		return "{\"loggedIn\":true,\"user\":" + quote(user) + ",\"csrf\":" + quote(csrf) + idle + "}";
 	}
 
 	private void logout(HttpServletRequest req, HttpServletResponse resp) throws IOException {
