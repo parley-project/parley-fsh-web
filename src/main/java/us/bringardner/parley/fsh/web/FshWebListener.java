@@ -1,6 +1,5 @@
 package us.bringardner.parley.fsh.web;
 
-import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -92,7 +91,7 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 		}
 	}
 
-	private static File homeFolder(ServletContext ctx) {
+	private static FileSource homeFolder(ServletContext ctx) {
 		String path = ctx.getInitParameter(ShellSettings.HOME_PARAM);
 		if( path == null || path.trim().isEmpty() ) {
 			path = System.getProperty(ShellSettings.HOME_PARAM);
@@ -100,7 +99,11 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 		if( path == null || path.trim().isEmpty() ) {
 			path = System.getProperty("user.home") + "/.parley/fsh-web/home";
 		}
-		return new File(path.trim());
+		try {
+			return FileSource.of(path.trim());
+		} catch (IOException e) {
+			throw new IllegalStateException("fsh-web: can't use the home folder " + path + ": " + e.getMessage(), e);
+		}
 	}
 
 	private static long longParam(ServletContext ctx, String name, long dflt) {

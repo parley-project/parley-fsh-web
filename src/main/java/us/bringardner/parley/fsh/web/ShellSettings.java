@@ -1,6 +1,5 @@
 package us.bringardner.parley.fsh.web;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
@@ -22,11 +21,11 @@ final class ShellSettings {
 	static final String PATHS_PARAM = "parley.fsh.web.serverPaths";
 	static final long DEFAULT_QUOTA_MB = 100;
 
-	private final File home;
+	private final FileSource home;
 	private final long quotaBytes;
 
 	/** @param home the folder the user folders are made in; quotaBytes: the most a user folder may hold, 0 for no limit */
-	ShellSettings(File home, long quotaBytes) {
+	ShellSettings(FileSource home, long quotaBytes) {
 		this.home = home;
 		this.quotaBytes = Math.max(0, quotaBytes);
 	}
@@ -48,17 +47,17 @@ final class ShellSettings {
 		return sb.toString();
 	}
 
-	File folderOf(String user) {
-		return new File(home, folderName(user));
+	FileSource folderOf(String user) throws IOException {
+		return home.getChild(folderName(user));
 	}
 
 	/** the folder the user's shell has as /, made if it is not there */
 	FileSource userFolder(String user) throws IOException {
-		File dir = folderOf(user);
+		FileSource dir = folderOf(user);
 		if( !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory() ) {
 			throw new IOException("Can't make the folder of " + user);
 		}
-		return FileSource.of(dir);
+		return dir;
 	}
 
 	/** the settings of this user's shell */
@@ -70,20 +69,19 @@ final class ShellSettings {
 				.env("HOME", "/")
 				.env("TERM", "xterm-256color")
 				// (the servers this user trusts: in their own folder, as /.ssh/known_hosts; see trust-host)
-				.knownHostsFile(new File(folderOf(user), ".ssh/known_hosts").getPath())
-				.userFolder(folderOf(user).getPath());
+				.privateFolder(userFolder(user));
 		Set<String> used = new HashSet<>();
 		if( access.all ) {
 			used.add("server");
-			b.mount("server", FileSource.of(File.listRoots()[0]));
+			b.mount("server", FileSource.of("/"));
 		}
 		for(ServerAccess.Folder f : access.folders) {
-			File dir = new File(f.path);
+			FileSource dir = FileSource.of(f.path);
 			if( !dir.isDirectory() ) {
 				continue;
 			}
 			String name = unique(used, "server-" + plain(dir.getName()));
-			b.mount(name, new ConfinedFileSourceFactory(FileSource.of(dir), 0, f.readOnly, name).root());
+			b.mount(name, new ConfinedFileSourceFactory(dir, 0, f.readOnly, name).root());
 		}
 		return b.build();
 	}

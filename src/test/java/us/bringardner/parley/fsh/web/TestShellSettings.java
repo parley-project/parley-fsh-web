@@ -22,7 +22,7 @@ public class TestShellSettings {
 
 	@Test
 	public void theUserFolderHasTheSizeLimit() throws Exception {
-		ShellSettings s = new ShellSettings(new File(temp, "home"), 100);
+		ShellSettings s = new ShellSettings(FileSource.of(new File(temp, "home")), 100);
 		HostedSettings h = s.settings("ann", ServerAccess.NONE);
 		assertTrue(h.mounts().isEmpty());
 		FileSource f = h.root().getChild("big.bin");
@@ -46,7 +46,7 @@ public class TestShellSettings {
 		ServerAccess access = new ServerAccess(false, java.util.List.of(
 				new ServerAccess.Folder(a.getPath(), false), new ServerAccess.Folder(b.getPath(), true),
 				new ServerAccess.Folder(new File(temp, "missing").getPath(), true)));
-		HostedSettings h = new ShellSettings(new File(temp, "home"), 0).settings("ann", access);
+		HostedSettings h = new ShellSettings(FileSource.of(new File(temp, "home")), 0).settings("ann", access);
 		assertEquals(java.util.List.of("server-data", "server-data-2"), new java.util.ArrayList<>(h.mounts().keySet()));
 	}
 }
