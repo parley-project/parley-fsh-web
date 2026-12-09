@@ -71,7 +71,7 @@
 		api('login', { method: 'POST', body: body }).then(function (r) {
 			$('password').value = '';
 			return r.json().then(function (j) {
-				if (r.ok) { show(j); } else { $('error').textContent = j.error || 'login failed'; }
+				if (r.ok) { try { sessionStorage.setItem('fshTab', '1'); } catch (x) { } show(j); } else { $('error').textContent = j.error || 'login failed'; }
 			});
 		}).catch(function () { $('error').textContent = 'the server can\'t be reached'; });
 	});
@@ -80,10 +80,23 @@
 		var open = ws;
 		ws = null;
 		if (open) { open.close(); }
+		try { sessionStorage.removeItem('fshTab'); } catch (x) { }
 		return api('logout', { method: 'POST', headers: { 'X-Fsh-Csrf': csrf || '' } }).then(function () { show({ loggedIn: false }); });
 	}
 
 	$('logout').addEventListener('click', logout);
 
-	api('session').then(function (r) { return r.json(); }).then(show).catch(function () { show({ loggedIn: false }); });
+	// A session left from an earlier visit (the tab was closed, not logged out) is ended:
+	// the page starts at the login form. A reload of this tab keeps its session.
+	function resume(session) {
+		var mine = false;
+		try { mine = sessionStorage.getItem('fshTab') === '1'; } catch (x) { }
+		if (session && session.loggedIn && !mine) {
+			csrf = session.csrf;
+			return logout();
+		}
+		show(session);
+	}
+
+	api('session').then(function (r) { return r.json(); }).then(resume).catch(function () { show({ loggedIn: false }); });
 }());
