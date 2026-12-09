@@ -91,17 +91,16 @@ final class ShellSettings {
 			if( mine == null ) {
 				throw new IOException("The home of " + user + " is not a folder of the FTP area");
 			}
+			// (the home is made here, once; the shell itself only ever sees it through its confined /)
 			if( !mine.isDirectory() && !mine.mkdirs() && !mine.isDirectory() ) {
 				throw new IOException("Can't make the home of " + user);
 			}
 			b.root(new ConfinedFileSourceFactory(area, 0, false, "files").root())
-					.env("HOME", below == null ? "/" : below)
-					.privateFolder(mine);
+					.env("HOME", below == null ? "/" : below);
 		} else {
 			b.root(new ConfinedFileSourceFactory(userFolder(user), quotaBytes, false, "home").root())
-					.env("HOME", "/")
-					// (the servers this user trusts: in their own folder, as /.ssh/known_hosts; see trust-host)
-					.privateFolder(userFolder(user));
+					// (the servers this user trusts are in their own folder, as /.ssh/known_hosts: see trust-host)
+					.env("HOME", "/");
 		}
 		Set<String> used = new HashSet<>();
 		if( access.all ) {
