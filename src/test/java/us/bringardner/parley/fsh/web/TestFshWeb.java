@@ -461,6 +461,20 @@ public class TestFshWeb {
 	}
 
 	@Test
+	void aTerminalThatIsBehindMakesALargeOutputWaitUntilItCatchesUp() throws Exception {
+		Terminal t = shell();
+		t.session.getBasicRemote().sendText("{\"flow\":\"pause\"}");
+		t.type("i=0; while [ $i -lt 3000 ]; do echo line-$i-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; i=$((i+1)); done; echo done-$((6*7))\r");
+		Thread.sleep(1500);
+		assertFalse(t.output().contains("done-42\r\n"), "the output went on while the terminal was behind");
+		int before = t.output().length();
+		Thread.sleep(500);
+		assertTrue(t.output().length() - before < 20000, "the output went on while the terminal was behind");
+		t.session.getBasicRemote().sendText("{\"flow\":\"resume\"}");
+		assertTrue(t.waitFor("done-42\r\n"), t.output());
+	}
+
+	@Test
 	void exitEndsTheSocket() throws Exception {
 		Terminal t = shell();
 		t.type("exit\r");

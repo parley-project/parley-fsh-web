@@ -142,6 +142,10 @@ public class ShellEndpoint extends Endpoint {
 		ws.addMessageHandler(String.class, new MessageHandler.Whole<String>() {
 			@Override
 			public void onMessage(String text) {
+				if( text.contains("\"flow\"") ) {
+					s.flow(!text.contains("pause"));
+					return;
+				}
 				Matcher m = RESIZE.matcher(text);
 				if( m.find() ) {
 					s.resize(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));

@@ -35,6 +35,8 @@ final class WebShell {
 	private final Output output = new Output();
 	private volatile long lastActive = System.currentTimeMillis();
 	private volatile boolean closed;
+	/** the browser's terminal is behind: the shell's output waits (see flow) */
+	private volatile boolean paused;
 	private final String address;
 	private final boolean wholeDisk;
 	private static final System.Logger LOG = System.getLogger("us.bringardner.parley.fsh.web");
@@ -124,6 +126,19 @@ final class WebShell {
 		}
 	}
 
+	/**
+	 * The browser's terminal draws more slowly than a command can write (ls -lR / froze the page).
+	 * It says when it is behind (pause) and when it has caught up; a command that writes meanwhile waits.
+	 */
+	void flow(boolean resume) {
+		paused = !resume;
+		if( resume ) {
+			synchronized (output) {
+				output.notifyAll();
+			}
+		}
+	}
+
 	boolean isClosed() {
 		return closed;
 	}
@@ -167,6 +182,15 @@ final class WebShell {
 				return;
 			}
 			pending.write(b, off, len);
+			while( paused && !closed ) {
+				try {
+					// (releases the lock: what is collected is still sent, a resume or a close ends the wait)
+					wait(200);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					throw new java.io.InterruptedIOException("interrupted while the terminal was behind");
+				}
+			}
 			if( pending.size() >= COLLECT_MAX ) {
 				sendPending();
 			} else if( !scheduled ) {

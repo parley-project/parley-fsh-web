@@ -45,8 +45,25 @@
 		ws.binaryType = 'arraybuffer';
 		$('state').textContent = 'connecting';
 		ws.onopen = function () { $('state').textContent = ''; sendSize(); term.focus(); };
+		// The terminal draws more slowly than a command can write (ls -lR / froze the page): when
+		// what it was given and has not drawn yet is large, the server is asked to wait.
+		var behind = 0, paused = false, HIGH = 512 * 1024, LOW = 128 * 1024;
+		function flow(pause) {
+			if (ws && ws.readyState === WebSocket.OPEN && paused !== pause) {
+				paused = pause;
+				ws.send(JSON.stringify({ flow: pause ? 'pause' : 'resume' }));
+			}
+		}
 		ws.onmessage = function (e) {
-			if (e.data instanceof ArrayBuffer) { term.write(new Uint8Array(e.data)); }
+			if (e.data instanceof ArrayBuffer) {
+				var n = e.data.byteLength;
+				behind += n;
+				if (behind > HIGH) { flow(true); }
+				term.write(new Uint8Array(e.data), function () {
+					behind -= n;
+					if (behind < LOW) { flow(false); }
+				});
+			}
 		};
 		var mine = ws;
 		ws.onclose = function (e) {
