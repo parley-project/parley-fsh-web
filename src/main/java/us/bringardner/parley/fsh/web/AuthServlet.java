@@ -102,6 +102,7 @@ public class AuthServlet extends HttpServlet {
 		UserRegistry registry = (UserRegistry) getServletContext().getAttribute(FshWebListener.REGISTRY);
 		String problem = null;
 		AuthenticationResult result = null;
+		String userRoot = null;
 		if( name == null || name.isEmpty() || password == null || registry == null ) {
 			problem = "a name and a password are needed";
 		} else {
@@ -121,8 +122,30 @@ public class AuthServlet extends HttpServlet {
 					json(resp, 503, "{\"error\":\"logins are not available now\"}");
 					return;
 				}
-				if( shell.getStatus() != AuthorizationResult.Status.ALLOWED ) {
+				String loginPermission = (String) getServletContext().getAttribute(FshWebListener.LOGIN_PERMISSION);
+				if( loginPermission != null ) {
+					// the suite's rule for logins (the FTP server's loginPermission): it is the permission to use the shell
+					AuthorizationResult admitted = registry.checkPermission(requester.loggedIn(result),
+							new BasicParleyPermission(loginPermission, null), null);
+					if( admitted.getStatus() == AuthorizationResult.Status.UNAVAILABLE ) {
+						json(resp, 503, "{\"error\":\"logins are not available now\"}");
+						return;
+					}
+					if( admitted.getStatus() != AuthorizationResult.Status.ALLOWED ) {
+						problem = "refused";
+					}
+				} else if( shell.getStatus() != AuthorizationResult.Status.ALLOWED ) {
 					problem = "refused";
+				}
+				if( problem == null && ((ShellSettings) getServletContext().getAttribute(FshWebListener.SETTINGS)).storeBacked() ) {
+					// the user's files are the FTP area at the user's root, as the FTP server gives it: a user without one has no files
+					Object root = result.getPrincipal().getAttribute(MailStore.USER_ROOT);
+					if( root == null || root.toString().trim().isEmpty() || !MailStore.usableRoot(root.toString()) ) {
+						getServletContext().log("fsh-web: " + result.getPrincipal().getName() + " has no usable " + MailStore.USER_ROOT + ": login refused");
+						problem = "refused";
+					} else {
+						userRoot = root.toString();
+					}
 				}
 				break;
 			case UNAVAILABLE:
@@ -162,7 +185,15 @@ public class AuthServlet extends HttpServlet {
 		session.setAttribute(ADDRESS, req.getRemoteAddr());
 		@SuppressWarnings("unchecked")
 		java.util.List<String> offered = (java.util.List<String>) getServletContext().getAttribute(FshWebListener.SERVER_PATHS);
-		session.setAttribute(ACCESS, ServerAccess.of(registry, requester(req).loggedIn(result), offered == null ? java.util.List.of() : offered));
+		boolean store = ((ShellSettings) getServletContext().getAttribute(FshWebListener.SETTINGS)).storeBacked();
+		java.util.List<String> paths = offered == null ? java.util.List.of() : offered;
+		// (the suite's admin covers every permission: its disk access is only for who was granted it by name)
+		ServerAccess access = store ? ServerAccess.ofGranted(registry, result.getPrincipal(), paths)
+				: ServerAccess.of(registry, requester(req).loggedIn(result), paths);
+		if( store ) {
+			access = access.withUserRoot(userRoot);
+		}
+		session.setAttribute(ACCESS, access);
 		json(resp, 200, "{\"loggedIn\":true,\"user\":" + quote(user) + ",\"csrf\":" + quote(csrf) + "}");
 	}
 

@@ -36,6 +36,8 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 	static final String USERS_PARAM = "parley.fsh.web.users";
 	static final String SETTINGS = "parley.fsh.web.shellSettings";
 	static final String SERVER_PATHS = "parley.fsh.web.serverPaths";
+	static final String LOGIN_PERMISSION_PARAM = "parley.fsh.web.loginPermission";
+	static final String LOGIN_PERMISSION = "parley.fsh.web.loginPermissionName";
 	static final String ENDPOINT_PATH = "/ws/shell";
 
 	private volatile WebShells shells;
@@ -51,9 +53,15 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 		ctx.getSessionCookieConfig().setHttpOnly(true);
 		ctx.getSessionCookieConfig().setAttribute("SameSite", "Strict");
 
+		MailStore mail = mailStore(ctx);
 		if( ctx.getAttribute(REGISTRY) == null ) {
-			ctx.setAttribute(REGISTRY, loadRegistry(ctx));
+			ctx.setAttribute(REGISTRY, loadRegistry(ctx, mail));
 		}
+		String permission = ctx.getInitParameter(LOGIN_PERMISSION_PARAM);
+		if( permission == null || permission.trim().isEmpty() ) {
+			permission = mail == null ? null : mail.loginPermission();
+		}
+		ctx.setAttribute(LOGIN_PERMISSION, permission == null || permission.trim().isEmpty() ? null : permission.trim());
 		List<String> origins = new ArrayList<>();
 		String extra = ctx.getInitParameter("parley.fsh.web.origins");
 		if( extra != null ) {
@@ -64,7 +72,8 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 			}
 		}
 		ctx.setAttribute(ORIGINS, origins);
-		ctx.setAttribute(SETTINGS, new ShellSettings(homeFolder(ctx), longParam(ctx, ShellSettings.QUOTA_PARAM, ShellSettings.DEFAULT_QUOTA_MB)*1024*1024));
+		MailStore store = mail;
+		ctx.setAttribute(SETTINGS, new ShellSettings(store == null ? homeFolder(ctx) : null, longParam(ctx, ShellSettings.QUOTA_PARAM, ShellSettings.DEFAULT_QUOTA_MB)*1024*1024, store));
 		List<String> offered = new ArrayList<>();
 		String paths = ctx.getInitParameter(ShellSettings.PATHS_PARAM);
 		if( paths != null ) {
@@ -88,6 +97,33 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 					.configurator(new ShellEndpoint.Configurator(ctx)).build());
 		} catch (DeploymentException e) {
 			throw new IllegalStateException("Can't add the shell endpoint: " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * The mail suite's store when the application is given the suite's settings files (context parameter
+	 * parley.fsh.web.mailSettings, comma separated, a later file wins); null for a shell with a folder of its own.
+	 * A store that is named and can't be read stops the application: a shell never starts with another layout.
+	 */
+	private static MailStore mailStore(ServletContext ctx) {
+		String names = ctx.getInitParameter(MailStore.SETTINGS_PARAM);
+		if( names == null || names.trim().isEmpty() ) {
+			names = System.getProperty(MailStore.SETTINGS_PARAM);
+		}
+		if( names == null || names.trim().isEmpty() ) {
+			return null;
+		}
+		try {
+			List<FileSource> files = new ArrayList<>();
+			for(String n : names.split(",")) {
+				if( !n.trim().isEmpty() ) {
+					files.add(FileSource.of(n.trim()));
+				}
+			}
+			return MailStore.read(files);
+		} catch (IOException | RuntimeException e) {
+			ctx.log("fsh-web: can't read the mail settings " + names + ": " + e.getMessage());
+			throw new IllegalStateException("fsh-web: can't read the mail settings " + names + ": " + e.getMessage(), e);
 		}
 	}
 
@@ -122,17 +158,20 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 		}
 	}
 
-	private UserRegistry loadRegistry(ServletContext ctx) {
+	private UserRegistry loadRegistry(ServletContext ctx, MailStore mail) {
 		String path = ctx.getInitParameter(USERS_PARAM);
 		if( path == null || path.trim().isEmpty() ) {
 			path = System.getProperty(USERS_PARAM);
+		}
+		if( (path == null || path.trim().isEmpty()) && mail != null && mail.usersFile() != null ) {
+			path = mail.usersFile(); // the suite's users: one list of users for the mail suite and the shell
 		}
 		if( path == null || path.trim().isEmpty() ) {
 			path = System.getProperty("user.home") + "/.parley/fsh-web/users.txt";
 		}
 		try {
 			FileUserRegistry registry = new FileUserRegistry();
-			registry.initialize(FileSource.of(path.trim()));
+			registry.initialize(MailStore.fileOf(path));
 			return registry;
 		} catch (IOException | RuntimeException e) {
 			// nobody can log in until the file is there and the application is started again

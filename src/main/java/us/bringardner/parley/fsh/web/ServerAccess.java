@@ -4,6 +4,9 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import us.bringardner.parley.iam.ParleyPermission;
+import us.bringardner.parley.iam.ParleyPrincipal;
+import us.bringardner.parley.iam.PermissionManager;
 
 import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.Requester;
@@ -40,10 +43,22 @@ final class ServerAccess implements Serializable {
 
 	final boolean all;
 	final List<Folder> folders;
+	/** the user's folder in the FTP area (the registry's userRoot), when the shell's files are the mail store's; else null */
+	final String userRoot;
 
 	ServerAccess(boolean all, List<Folder> folders) {
+		this(all, folders, null);
+	}
+
+	ServerAccess(boolean all, List<Folder> folders, String userRoot) {
 		this.all = all;
 		this.folders = Collections.unmodifiableList(new ArrayList<>(folders));
+		this.userRoot = userRoot;
+	}
+
+	/** the same access, with the user's folder in the FTP area */
+	ServerAccess withUserRoot(String root) {
+		return new ServerAccess(all, folders, root);
 	}
 
 	/** what the user who is logged in as requester may reach, of the folders offered */
@@ -58,6 +73,36 @@ final class ServerAccess implements Serializable {
 			}
 		}
 		return new ServerAccess(all, folders);
+	}
+
+	/**
+	 * What the user may reach when only a permission the user was <em>given</em> counts (the mail suite's registry):
+	 * there {@code admin} covers every permission, so asking the registry would hand the server's disk to every
+	 * administrator. The host's disk is for a system administrator who was granted it by name.
+	 */
+	static ServerAccess ofGranted(UserRegistry registry, ParleyPrincipal user, List<String> offered) {
+		java.util.Set<String> given = new java.util.HashSet<>();
+		if( registry instanceof PermissionManager ) {
+			try {
+				for(ParleyPermission p : ((PermissionManager) registry).findGrants(user)) {
+					if( p.getResourceId() == null ) {
+						given.add(p.getName());
+					}
+				}
+			} catch (Exception e) {
+				// (the registry can't say now: no access to the disk)
+				given.clear();
+			}
+		}
+		List<Folder> folders = new ArrayList<>();
+		for(String path : offered) {
+			if( given.contains(FOLDER+":"+path+":rw") ) {
+				folders.add(new Folder(path, false));
+			} else if( given.contains(FOLDER+":"+path+":ro") ) {
+				folders.add(new Folder(path, true));
+			}
+		}
+		return new ServerAccess(given.contains(ALL), folders);
 	}
 
 	private static boolean allowed(UserRegistry registry, Requester requester, String name) {

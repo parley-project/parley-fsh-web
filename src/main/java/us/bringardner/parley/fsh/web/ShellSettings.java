@@ -21,13 +21,31 @@ final class ShellSettings {
 	static final String PATHS_PARAM = "parley.fsh.web.serverPaths";
 	static final long DEFAULT_QUOTA_MB = 100;
 
+	/** where a store-backed shell's private area is: HOME, a folder at / named ~ */
+	static final String PRIVATE_MOUNT = "~";
+
 	private final FileSource home;
 	private final long quotaBytes;
+	private final MailStore store;
 
 	/** @param home the folder the user folders are made in; quotaBytes: the most a user folder may hold, 0 for no limit */
 	ShellSettings(FileSource home, long quotaBytes) {
+		this(home, quotaBytes, null);
+	}
+
+	/**
+	 * @param store when not null, the files are the mail store's: / is the user's folder of the FTP area, ~ is the
+	 *              user's private area in the store (the size limit is of the private area), and home isn't used
+	 */
+	ShellSettings(FileSource home, long quotaBytes, MailStore store) {
 		this.home = home;
 		this.quotaBytes = Math.max(0, quotaBytes);
+		this.store = store;
+	}
+
+	/** true when the shell's files are the mail store's */
+	boolean storeBacked() {
+		return store != null;
 	}
 
 	/** the folder name for a user: letters, digits, _ and -, and everything else as %XX (so no user can be a path) */
@@ -62,14 +80,26 @@ final class ShellSettings {
 
 	/** the settings of this user's shell */
 	HostedSettings settings(String user, ServerAccess access) throws IOException {
-		FileSource top = new ConfinedFileSourceFactory(userFolder(user), quotaBytes, false, "home").root();
-		HostedSettings.Builder b = HostedSettings.builder().root(top)
+		HostedSettings.Builder b = HostedSettings.builder()
 				.env("USER", user)
 				.env("LOGNAME", user)
-				.env("HOME", "/")
-				.env("TERM", "xterm-256color")
-				// (the servers this user trusts: in their own folder, as /.ssh/known_hosts; see trust-host)
-				.privateFolder(userFolder(user));
+				.env("TERM", "xterm-256color");
+		if( store != null ) {
+			if( access.userRoot == null ) {
+				throw new IOException(user + " has no " + MailStore.USER_ROOT + ": the shell has no files for the user");
+			}
+			// / is the FTP area at the user's root (as the FTP server gives it, with no limit of its own); ~ is the private area
+			FileSource mine = store.privateOf(user);
+			b.root(new ConfinedFileSourceFactory(store.filesOf(access.userRoot), 0, false, "files").root())
+					.mount(PRIVATE_MOUNT, new ConfinedFileSourceFactory(mine, quotaBytes, false, "private").root())
+					.env("HOME", "/" + PRIVATE_MOUNT)
+					.privateFolder(mine);
+		} else {
+			b.root(new ConfinedFileSourceFactory(userFolder(user), quotaBytes, false, "home").root())
+					.env("HOME", "/")
+					// (the servers this user trusts: in their own folder, as /.ssh/known_hosts; see trust-host)
+					.privateFolder(userFolder(user));
+		}
 		Set<String> used = new HashSet<>();
 		if( access.all ) {
 			used.add("server");

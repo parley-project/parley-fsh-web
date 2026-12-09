@@ -695,4 +695,124 @@ public class TestFshWeb {
 		assertEquals("a%2Fb%5Cc", ShellSettings.folderName("a/b\\c"));
 		assertThrows(IllegalArgumentException.class, () -> ShellSettings.folderName(""));
 	}
+
+	/** The shell's files are the mail suite's store: / is the user's folder of the FTP area, ~ the private area, logins follow the suite's rules */
+	@org.junit.jupiter.api.Nested
+	class StoreBacked {
+
+		private Path store;
+		private Context web;
+
+		@BeforeEach
+		void startOnTheStore() throws Exception {
+			tomcat.stop();
+			tomcat.destroy();
+			store = Files.createDirectories(base.resolve("mailstore"));
+			Files.createDirectories(store.resolve("ftp/b.test"));
+			Files.writeString(store.resolve("ftp/top.txt"), "top-file");
+			Files.writeString(store.resolve("ftp/b.test/in-b.txt"), "b-file");
+			Files.writeString(store.resolve("outside.txt"), "NOT-IN-THE-FTP-AREA");
+			Files.writeString(base.resolve("users.txt"),
+					"boss@a.test , pw , admin , userRoot=/\n"
+					+ "sys@a.test , pw , admin|shell.localdisk.all , userRoot=/\n"
+					+ "dom@b.test , pw , admin , userRoot=/b.test\n"
+					+ "joe@b.test , pw , shell , userRoot=/b.test\n"
+					+ "nor@a.test , pw , admin\n"
+					+ "evil@a.test , pw , admin , userRoot=/../\n");
+			Files.writeString(base.resolve("mail.properties"),
+					"parley.mail.root=" + store + "\nparley.mail.users=" + base.resolve("users.txt")
+					+ "\nparley.mail.ftp.root=ftp\nparley.mail.ftp.loginPermission=admin\n");
+			tomcat = new Tomcat();
+			tomcat.setBaseDir(base.toString());
+			tomcat.setPort(0);
+			tomcat.getConnector();
+			Context ctx = tomcat.addContext("", base.toString());
+			web = ctx;
+			ctx.addParameter(MailStore.SETTINGS_PARAM, base.resolve("mail.properties").toString());
+			ctx.addParameter(ShellSettings.PATHS_PARAM, serverRw.toString());
+			ctx.addApplicationListener("org.apache.tomcat.websocket.server.WsContextListener");
+			ctx.addApplicationListener(FshWebListener.class.getName());
+			Tomcat.addServlet(ctx, "auth", new AuthServlet());
+			ctx.addServletMappingDecoded("/api/*", "auth");
+			Tomcat.addServlet(ctx, "default", new org.apache.catalina.servlets.DefaultServlet());
+			ctx.addServletMappingDecoded("/", "default");
+			tomcat.start();
+			port = tomcat.getConnector().getLocalPort();
+		}
+
+		private Terminal as(String user) throws Exception {
+			Reply r = login(user, "pw");
+			assertEquals(200, r.status, r.body);
+			Terminal t = connect(r.cookie, csrf(r), "http://localhost:" + port);
+			assertTrue(t.waitFor("$"), "a prompt: " + t.output());
+			return t;
+		}
+
+		@Test
+		void onlyUsersWithTheLoginPermissionAndAFolderInTheFtpAreaLogIn() throws Exception {
+			assertEquals(200, login("boss@a.test", "pw").status);
+			assertEquals(200, login("dom@b.test", "pw").status);
+			// (no admin permission, no userRoot, a userRoot that leads out: all the same refusal, as for a wrong password)
+			assertEquals(401, login("joe@b.test", "pw").status);
+			assertEquals(401, login("nor@a.test", "pw").status);
+			assertEquals(401, login("evil@a.test", "pw").status);
+			assertEquals(401, login("boss@a.test", "nope").status);
+		}
+
+		@Test
+		void thePrimaryDomainsAdminHasTheWholeFtpAreaAndAPrivateHome() throws Exception {
+			Terminal t = as("boss@a.test");
+			t.type("echo $HOME; ls /; cd ~; pwd; echo mine > note.txt; echo made-$((1+1))\r");
+			assertTrue(t.waitFor("made-2\r\n"), t.output());
+			String out = t.output();
+			assertTrue(out.contains("/~\r\n"), out);
+			assertTrue(out.contains("top.txt") && out.contains("b.test"), out);
+			// (the private area is in the store, outside the FTP area: it is not in /)
+			assertFalse(out.contains("outside.txt"), out);
+			Path mine = store.resolve(".fsh").resolve(ShellSettings.folderName("boss@a.test")).resolve("note.txt");
+			assertEquals("mine\n", Files.readString(mine));
+			assertFalse(Files.exists(store.resolve("ftp/note.txt")));
+			t.type("ls -a / | tr a-z A-Z; echo done-$((1+1))\r");
+			assertTrue(t.waitFor("done-2\r\n"), t.output());
+			assertFalse(t.output().substring(out.length()).contains(".FSH"), "the private areas are not in /: " + t.output());
+		}
+
+		@Test
+		void aDomainsAdminHasOnlyTheDomainFolderAndCantLeaveIt() throws Exception {
+			Terminal t = as("dom@b.test");
+			t.type("ls /; cat /in-b.txt; echo; cat /../top.txt; cat /../outside.txt; ls /server; echo done-$((1+1))\r");
+			assertTrue(t.waitFor("done-2\r\n"), t.output());
+			String out = t.output();
+			assertTrue(out.contains("b-file"), out);
+			assertFalse(out.contains("top-file") || out.contains("NOT-IN-THE-FTP-AREA"), out);
+			// (an admin of the suite is no system admin: the host's disk needs the permission by name)
+			assertFalse(out.contains("secret.txt") || out.contains("srv-rw"), out);
+			// (the user's own folder in the FTP area is made when it isn't there)
+			assertTrue(Files.isDirectory(store.resolve("ftp/b.test")));
+		}
+
+		@Test
+		void aSystemAdminAlsoReachesTheServersDisk() throws Exception {
+			Terminal t = as("sys@a.test");
+			t.type("cat /server" + base + "/secret.txt; echo done-$((1+1))\r");
+			assertTrue(t.waitFor("done-2\r\n"), t.output());
+			assertTrue(t.output().contains("TOP-SECRET-OF-THE-SERVER"), t.output());
+			// (admin covers every permission in the suite's registry: it still doesn't give the host's disk)
+			Terminal b = as("boss@a.test");
+			b.type("cat /server" + base + "/secret.txt; ls /server; echo done-$((1+1))\r");
+			assertTrue(b.waitFor("done-2\r\n"), b.output());
+			assertFalse(b.output().contains("TOP-SECRET-OF-THE-SERVER"), b.output());
+			assertFalse(b.output().contains("srv-rw"), b.output());
+		}
+
+		@Test
+		void theUsersFileIsTheSuitesUsersFile() throws Exception {
+			// (a user the suite's admin adds is a user of the shell: the file is the same)
+			Files.writeString(base.resolve("users.txt"), Files.readString(base.resolve("users.txt")) + "new@b.test , pw , admin , userRoot=/b.test\n");
+			assertEquals(401, login("new@b.test", "pw").status);
+			// (the registry looks at the file again every few seconds: now)
+			assertTrue(((us.bringardner.parley.net.server.FileUserRegistry) web.getServletContext().getAttribute(FshWebListener.REGISTRY)).reloadNow());
+			assertEquals(200, login("new@b.test", "pw").status);
+		}
+	}
 }
