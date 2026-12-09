@@ -216,7 +216,7 @@
 		// the terminal has its own Font setting (a fixed grid needs fixed-width fonts), so the look's Fixed-width font is left out
 		fixedFont: false,
 		settings: [
-			{ key: 'fontSize', label: 'Font size', type: 'number', min: 8, max: 32, step: 1, default: 14,
+			{ key: 'fontSize', label: 'Terminal font size', type: 'number', min: 8, max: 32, step: 1, default: 14,
 				apply: function (value) { fontSize = value; lookChanged(); } },
 			{ key: 'fontFamily', label: 'Terminal font', type: 'choice', default: 'default',
 				options: [{ value: 'default', label: 'System monospace' }, { value: 'menlo', label: 'Menlo' }, { value: 'consolas', label: 'Consolas' },
