@@ -48,7 +48,14 @@
 		ws.onmessage = function (e) {
 			if (e.data instanceof ArrayBuffer) { term.write(new Uint8Array(e.data)); }
 		};
-		ws.onclose = function () { $('state').textContent = 'disconnected'; ws = null; };
+		var mine = ws;
+		ws.onclose = function (e) {
+			if (ws !== mine) { return; }
+			$('state').textContent = 'disconnected';
+			ws = null;
+			// the shell ended (the user typed exit): that is a logout
+			if (e && e.code === 1000 && e.reason === 'the shell ended') { logout(); }
+		};
 	}
 
 	function sendSize() {
@@ -69,10 +76,14 @@
 		}).catch(function () { $('error').textContent = 'the server can\'t be reached'; });
 	});
 
-	$('logout').addEventListener('click', function () {
-		if (ws) { ws.close(); }
-		api('logout', { method: 'POST', headers: { 'X-Fsh-Csrf': csrf || '' } }).then(function () { show({ loggedIn: false }); });
-	});
+	function logout() {
+		var open = ws;
+		ws = null;
+		if (open) { open.close(); }
+		return api('logout', { method: 'POST', headers: { 'X-Fsh-Csrf': csrf || '' } }).then(function () { show({ loggedIn: false }); });
+	}
+
+	$('logout').addEventListener('click', logout);
 
 	api('session').then(function (r) { return r.json(); }).then(show).catch(function () { show({ loggedIn: false }); });
 }());
