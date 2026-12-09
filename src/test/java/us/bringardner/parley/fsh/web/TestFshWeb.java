@@ -638,8 +638,13 @@ public class TestFshWeb {
 			assertTrue(t.waitFor("saved /remote as r1"), t.output());
 			assertTrue(java.nio.file.Files.exists(homeOf("ann").resolve(".parley/fsh/connections/r1.properties")), t.output());
 			// the saved connection connects again (its known_hosts is this shell's own)
-			t.type("disconnect /remote; connect r1 password=pw && echo again-ok | tr a-z A-Z\r");
+			t.type("disconnect /remote; connect r1 && echo again-ok | tr a-z A-Z\r");
+			assertTrue(t.waitFor("password for"), t.output());
+			// (the saved password is asked for each time: typed at the terminal, shown as *, ends with Enter)
+			t.type("pw\r");
 			assertTrue(t.waitFor("AGAIN-OK"), t.output());
+			String after = t.output().substring(t.output().lastIndexOf("password for"));
+			assertTrue(after.contains("**") && !after.contains("pw"), t.output());
 		} finally {
 			ssh.stop(5000, false);
 			java.nio.file.Files.deleteIfExists(users);
