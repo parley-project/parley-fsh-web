@@ -832,6 +832,52 @@ public class TestFshWeb {
 		}
 
 		@Test
+		void aKeyInTheHomeLogsInToAnSftpServerWhetherNamedWithTildeOrFromTheTop() throws Exception {
+			Terminal t = as("boss@a.test");
+			Path home = store.resolve("ftp/a.test/boss");
+			Path users = Files.createTempFile("fsh-web-key-users", ".txt");
+			Path authorized = Files.createTempFile("fsh-web-key-authorized", ".txt");
+			Path root = Files.createTempDirectory("fsh-web-key-sftp");
+			us.bringardner.parley.ssh.server.SshServer ssh = new us.bringardner.parley.ssh.server.SshServer(0);
+			try {
+				Files.writeString(root.resolve("hello-remote.txt"), "x");
+				// the key is in the user's home: a folder of the store, which the shell shows as /a.test/boss
+				Files.createDirectories(home);
+				us.bringardner.parley.ssh.keys.SshKeyWriter.write(us.bringardner.parley.ssh.algorithms.Ed25519.generate(),
+						us.bringardner.parley.files.FileSource.of(home.resolve("k.pem").toFile()), "boss", true);
+				Files.copy(home.resolve("k.pem.pub"), authorized, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				Files.writeString(users, "bob, pw, sftp\n");
+				us.bringardner.parley.net.server.FileUserRegistry registry = new us.bringardner.parley.net.server.FileUserRegistry();
+				registry.initialize(us.bringardner.parley.files.FileSource.of(users.toFile()));
+				ssh.setHostKeyProvider(us.bringardner.parley.ssh.server.HostKeyProviders.ephemeral());
+				ssh.setUserRegistry(registry);
+				ssh.setPublicKeyAuthenticator(us.bringardner.parley.ssh.server.AuthorizedKeysAuthenticator
+						.forFile(us.bringardner.parley.files.FileSource.of(authorized.toFile())));
+				ssh.addSubsystem(us.bringardner.parley.ssh.sftp.server.SftpSubsystemFactory.forRoot(us.bringardner.parley.files.FileSource.of(root.toFile())));
+				ssh.startAndWait(5000);
+				int sshPort = ssh.getLocalPort();
+				t.type("trust-host localhost " + sshPort + "\ryes\r");
+				assertTrue(t.waitFor("is trusted now"), t.output());
+				int n = 0;
+				for(String key : new String[] {"~/k.pem", "/a.test/boss/k.pem", "k.pem"}) {
+					String at = "/remote" + (++n);
+					t.type("connect sftp host=localhost port=" + sshPort + " user=bob identityFile=" + key
+							+ " implementation=parley " + at + " && ls " + at + " | tr a-z A-Z; echo done" + n + "-$((1+1))\r");
+					assertTrue(t.waitFor("done" + n + "-2\r\n"), key + ": " + t.output());
+					assertTrue(t.output().contains("HELLO-REMOTE.TXT"), key + ": " + t.output());
+					assertFalse(t.output().contains("No such file"), key + ": " + t.output());
+				}
+			} finally {
+				ssh.stop(5000, false);
+				Files.deleteIfExists(users);
+				Files.deleteIfExists(authorized);
+				try (java.util.stream.Stream<Path> all = Files.walk(root)) {
+					all.sorted(java.util.Comparator.reverseOrder()).forEach(x -> x.toFile().delete());
+				}
+			}
+		}
+
+		@Test
 		void aFileCanBeMovedIntoAFolderAndRenamed() throws Exception {
 			Terminal t = as("boss@a.test");
 			t.type("mkdir sub; echo x > a.pem; mv *pem sub; ls sub; mv sub/a.pem b.pem; ls; echo done-$((1+1))\r");
