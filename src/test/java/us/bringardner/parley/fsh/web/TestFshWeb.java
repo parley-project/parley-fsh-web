@@ -655,6 +655,21 @@ public class TestFshWeb {
 	}
 
 	@Test
+	public void theUsersFshrcRunsAtLogin() throws Exception {
+		Files.createDirectories(homeOf("ann"));
+		Path rc = homeOf("ann").resolve(".fshrc");
+		Files.writeString(rc, "RCVAR=ran-$((1+1))\nexport RCVAR\nalias hi='echo hello'\n");
+		try {
+			Terminal t = shell("ann");
+			t.type("echo $RCVAR; hi\r");
+			assertTrue(t.waitFor("ran-2\r\n"), t.output());
+			assertTrue(t.waitFor("hello\r\n"), t.output());
+		} finally {
+			Files.deleteIfExists(rc);
+		}
+	}
+
+	@Test
 	public void aKeyFileIsReadFromTheUsersOwnFolderOnly() throws Exception {
 		Terminal t = shell("ann");
 		t.type("echo key > k.pem\r");

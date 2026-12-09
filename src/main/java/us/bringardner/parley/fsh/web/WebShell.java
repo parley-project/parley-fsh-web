@@ -56,6 +56,8 @@ final class WebShell {
 		c.execute("-i");
 		// (the server's own user is not the user: no # in the prompt)
 		c.setVariable("PS1", "\\u@\\h:\\w$ ");
+		// (~/.fshrc of the user's own folder)
+		c.runHostedStartup();
 		c.setName("fsh-web-" + user);
 		c.setDaemon(true);
 	}
