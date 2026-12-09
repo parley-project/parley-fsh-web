@@ -418,6 +418,25 @@ public class TestFshWeb {
 	}
 
 	@Test
+	void trustHostKeepsTheKeyInTheUsersOwnFolder() throws Exception {
+		Terminal t = shell();
+		// a host key is fetched from an ssh server and added to /.ssh/known_hosts of this user only after a yes
+		us.bringardner.parley.ssh.server.SshServer ssh = new us.bringardner.parley.ssh.server.SshServer(0);
+		try {
+			ssh.setHostKeyProvider(us.bringardner.parley.ssh.server.HostKeyProviders.ephemeral());
+			ssh.startAndWait(5000);
+			t.type("trust-host localhost " + ssh.getLocalPort() + "\r");
+			assertTrue(t.waitFor("Trust this key? (yes/no)"), t.output());
+			t.type("yes\r");
+			assertTrue(t.waitFor("is trusted now"), t.output());
+			t.type("cat /.ssh/known_hosts\r");
+			assertTrue(t.waitFor("[localhost]:" + ssh.getLocalPort()), t.output());
+		} finally {
+			ssh.stop(5000, false);
+		}
+	}
+
+	@Test
 	void theServersFilesAreNotThere() throws Exception {
 		Terminal t = shell();
 		t.type("cat /etc/passwd; echo done-$((0+1))\r");

@@ -22,7 +22,8 @@ Build: `mvn package` gives `target/parley-fsh-web.war`.
 A shell's `/` is a folder of the user's own, `<home>/<user>/` (the user name is written with `%XX` for anything but
 letters, digits, `_` and `-`, so no name is a path). It is kept between logins, has a size limit, and nothing in
 it leads out: `..` stops at `/`, and a symbolic link that points outside is not there. Symbolic links can't be made.
-Saved connections (`connect -s`) are kept in it too (`/.parley/fsh/connections`). Two logins of a user have their
+The servers a user trusts for `connect sftp` are kept in it too (`/.ssh/known_hosts`); the user adds one with
+`trust-host HOST`, which shows the key's fingerprint and asks. Saved connections (`connect -s`) are kept in it too (`/.parley/fsh/connections`). Two logins of a user have their
 own shells and the same folder.
 
 Context parameters:

@@ -68,7 +68,9 @@ final class ShellSettings {
 				.env("USER", user)
 				.env("LOGNAME", user)
 				.env("HOME", "/")
-				.env("TERM", "xterm-256color");
+				.env("TERM", "xterm-256color")
+				// (the servers this user trusts: in their own folder, as /.ssh/known_hosts; see trust-host)
+				.knownHostsFile(new File(folderOf(user), ".ssh/known_hosts").getPath());
 		Set<String> used = new HashSet<>();
 		if( access.all ) {
 			used.add("server");
