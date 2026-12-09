@@ -11,3 +11,8 @@ header { display: flex; align-items: center; gap: .6em; padding: .3em .6em; back
 header #state { margin-left: .4em; opacity: .8; }
 header #who { margin-right: auto; }
 #terminal { flex: 1; min-height: 0; padding: 4px; background: var(--field); }
+#keybar { display: flex; gap: 4px; padding: 4px; overflow-x: auto; background: var(--header); touch-action: pan-x; user-select: none; -webkit-user-select: none; }
+#keybar[hidden] { display: none; }
+#keybar button { flex: 0 0 auto; min-width: 2.8em; height: 2.6em; padding: 0 .6em; font-size: 1em; border: 1px solid var(--accent); border-radius: 4px; background: var(--field); color: var(--field-text); touch-action: manipulation; }
+#keybar button.armed { background: var(--accent); color: var(--button-text); }
+#keybar button.locked { background: var(--accent); color: var(--button-text); outline: 2px solid var(--header-text); }

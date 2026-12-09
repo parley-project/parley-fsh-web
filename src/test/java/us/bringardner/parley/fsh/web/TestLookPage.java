@@ -51,5 +51,7 @@ public class TestLookPage {
 		assertTrue(js.contains("key: 'fontSize'"));
 		assertTrue(js.contains("key: 'fontFamily'"));
 		assertTrue(js.contains("key: 'timeout'"));
+		assertTrue(js.contains("key: 'keyBar'"));
+		assertTrue(page("index.html").contains("id=\"keybar\""));
 	}
 }

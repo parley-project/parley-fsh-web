@@ -19,6 +19,9 @@ fsh, the Parley shell, in a browser. A war for Tomcat 10.1 or later: a login pag
   backgrounds), the font size, the font family and the session timeout (15 minutes to 8 hours, within
   `maxIdleMinutes`); the browser remembers the choice, and the timeout is sent to the server when the shell connects or the
   choice changes. Typing keeps the shell and the login session alive.
+- On a touch screen a key bar above the soft keyboard sends Esc, Tab, Ctrl and Alt (a tap arms the next key, a second tap
+  locks it), the arrows (they repeat while held), Home, End, PgUp, PgDn and `| ~ / -`. A Look & feel setting turns it off;
+  it never shows with a mouse.
 - `edit` (Scribe and vi), `browse` and `view` run full screen in the page, on the session's own terminal.
 
 Build: `mvn package` gives `target/parley-fsh-web.war`.

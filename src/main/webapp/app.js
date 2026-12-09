@@ -95,6 +95,122 @@
 		if (pinger !== null) { clearInterval(pinger); pinger = null; }
 	}
 
+	// ---------------------------------------------------------------- key bar (touch devices)
+	// A phone's keyboard has no Esc, Tab, Ctrl or arrows: on a touch screen a row of buttons above the
+	// keyboard sends them. Ctrl and Alt are sticky: a tap arms the next key, a second tap locks them
+	// until it is tapped again. The buttons never take the focus, so the soft keyboard stays open.
+	var touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
+	var keyBarOn = true, mods = { ctrl: 0, alt: 0 };   // 0 off, 1 armed for one key, 2 locked
+	var KEYS = [['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl', 'ctrl'], ['Alt', 'alt'],
+		['←', 'A:D'], ['↓', 'A:B'], ['↑', 'A:A'], ['→', 'A:C'],
+		['Home', 'H'], ['End', 'F'], ['PgUp', '5~'], ['PgDn', '6~'],
+		['|', '|'], ['~', '~'], ['/', '/'], ['-', '-']];
+
+	function sendText(data) {
+		lastKey = Date.now();
+		if (ws && ws.readyState === WebSocket.OPEN) { ws.send(new TextEncoder().encode(data)); }
+	}
+
+	/** What the armed Ctrl and Alt make of text typed on any keyboard: Ctrl+letter is the control character, Alt adds Esc. */
+	function withModifiers(data) {
+		if (!mods.ctrl && !mods.alt) { return data; }
+		var out = data;
+		if (data.length === 1) {
+			var c = data.charCodeAt(0);
+			if (mods.ctrl) {
+				if (c >= 97 && c <= 122) { out = String.fromCharCode(c - 96); }
+				else if (c >= 65 && c <= 90) { out = String.fromCharCode(c - 64); }
+				else if (c >= 91 && c <= 95) { out = String.fromCharCode(c - 64); }
+				else if (c === 32) { out = '\x00'; }
+			}
+			if (mods.alt) { out = '\x1b' + out; }
+		}
+		release();
+		return out;
+	}
+
+	/** Armed modifiers are used up by one key; locked ones stay. */
+	function release() {
+		var changed = false;
+		['ctrl', 'alt'].forEach(function (m) { if (mods[m] === 1) { mods[m] = 0; changed = true; } });
+		if (changed) { paintMods(); }
+	}
+
+	function paintMods() {
+		var bar = $('keybar');
+		['ctrl', 'alt'].forEach(function (m) {
+			var b = bar.querySelector('[data-mod="' + m + '"]');
+			if (b) { b.classList.toggle('armed', mods[m] === 1); b.classList.toggle('locked', mods[m] === 2); }
+		});
+	}
+
+	/** The bytes a bar key sends, with the modifiers: arrows and the others become xterm's modified sequences. */
+	function sequence(code) {
+		var mod = 1 + (mods.alt ? 2 : 0) + (mods.ctrl ? 4 : 0);
+		if (code.indexOf('A:') === 0) {
+			var letter = code.charAt(2), app = term && term.modes && term.modes.applicationCursorKeysMode;
+			release();
+			return mod > 1 ? '\x1b[1;' + mod + letter : (app ? '\x1bO' : '\x1b[') + letter;
+		}
+		if (code === 'H' || code === 'F') { release(); return mod > 1 ? '\x1b[1;' + mod + code : '\x1b[' + code; }
+		if (code === '5~' || code === '6~') { release(); return mod > 1 ? '\x1b[' + code.charAt(0) + ';' + mod + '~' : '\x1b[' + code; }
+		return withModifiers(code);
+	}
+
+	function pressKey(code) {
+		if (code === 'ctrl' || code === 'alt') {
+			mods[code] = (mods[code] + 1) % 3;
+			paintMods();
+			return;
+		}
+		sendText(sequence(code));
+	}
+
+	function buildKeyBar() {
+		var bar = $('keybar');
+		KEYS.forEach(function (k) {
+			var b = document.createElement('button');
+			b.type = 'button';
+			b.textContent = k[0];
+			if (k[1] === 'ctrl' || k[1] === 'alt') { b.dataset.mod = k[1]; }
+			var timer = null, repeat = null;
+			var repeating = k[1].indexOf('A:') === 0;
+			function stop() { clearTimeout(timer); clearInterval(repeat); timer = repeat = null; }
+			b.addEventListener('pointerdown', function (e) {
+				e.preventDefault();          // the terminal keeps the focus, so the soft keyboard stays
+				pressKey(k[1]);
+				if (repeating) {
+					timer = setTimeout(function () { repeat = setInterval(function () { pressKey(k[1]); }, 70); }, 400);
+				}
+			});
+			['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { b.addEventListener(n, stop); });
+			b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+			bar.appendChild(b);
+		});
+	}
+
+	function showKeyBar() {
+		$('keybar').hidden = !(touch && keyBarOn);
+		fitViewport();
+	}
+
+	/** The soft keyboard covers part of the page: the shell takes the height that is left, so the bar stays above it. */
+	function fitViewport() {
+		var vv = window.visualViewport;
+		if (!touch || !vv) { return; }
+		$('shell').style.height = vv.height + 'px';
+		window.scrollTo(0, 0);
+		if (term) { sendSize(); }
+	}
+
+	if (window.visualViewport) {
+		window.visualViewport.addEventListener('resize', fitViewport);
+		window.visualViewport.addEventListener('scroll', fitViewport);
+	}
+
+	var keyBarSetting = { key: 'keyBar', label: 'Key bar (touch screens)', type: 'boolean', default: true,
+		apply: function (value) { keyBarOn = value; showKeyBar(); } };
+
 	// (the page still works, in its own colours, if the look's files are not there)
 	(typeof ParleyLook === 'undefined' ? { init: function () { return Promise.resolve(); }, button: function () { return document.createTextNode(''); } } : ParleyLook).init({
 		settings: [
@@ -104,7 +220,8 @@
 				options: [{ value: 'default', label: 'System monospace' }, { value: 'menlo', label: 'Menlo' }, { value: 'consolas', label: 'Consolas' },
 					{ value: 'dejavu', label: 'DejaVu Sans Mono' }, { value: 'courier', label: 'Courier New' }, { value: 'lucida', label: 'Lucida Console' }],
 				apply: function (value) { fontFamily = FONTS[value] || FONTS['default']; lookChanged(); } },
-			timeoutSetting
+			timeoutSetting,
+			keyBarSetting
 		],
 		onTheme: function (theme) { lookTheme = theme; lookChanged(); }
 	}).then(function () {
@@ -143,12 +260,7 @@
 			fit = new FitAddon.FitAddon();
 			term.loadAddon(fit);
 			term.open($('terminal'));
-			term.onData(function (data) {
-				lastKey = Date.now();
-				if (ws && ws.readyState === WebSocket.OPEN) {
-					ws.send(new TextEncoder().encode(data));
-				}
-			});
+			term.onData(function (data) { sendText(withModifiers(data)); });
 			window.addEventListener('resize', sendSize);
 		}
 		term.reset();
@@ -213,6 +325,9 @@
 		try { sessionStorage.removeItem('fshTab'); } catch (x) { }
 		return api('logout', { method: 'POST', headers: { 'X-Fsh-Csrf': csrf || '' } }).then(function () { show({ loggedIn: false }); });
 	}
+
+	buildKeyBar();
+	showKeyBar();
 
 	$('logout').addEventListener('click', logout);
 
