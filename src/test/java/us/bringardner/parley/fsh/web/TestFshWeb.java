@@ -776,6 +776,15 @@ public class TestFshWeb {
 		}
 
 		@Test
+		void aFileCanBeMovedIntoAFolderAndRenamed() throws Exception {
+			Terminal t = as("boss@a.test");
+			t.type("mkdir sub; echo x > a.pem; mv *pem sub; ls sub; mv sub/a.pem b.pem; ls; echo done-$((1+1))\r");
+			assertTrue(t.waitFor("done-2\r\n"), t.output());
+			assertFalse(t.output().contains("only be moved"), t.output());
+			assertTrue(Files.exists(store.resolve("ftp/a.test/boss/b.pem")), t.output());
+		}
+
+		@Test
 		void aDomainsAdminHasOnlyTheDomainFolderAndCantLeaveIt() throws Exception {
 			Terminal t = as("dom@b.test");
 			t.type("ls /; cat /in-b.txt; echo; cat /../top.txt; cat /../outside.txt; ls /server; echo done-$((1+1))\r");
