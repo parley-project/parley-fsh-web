@@ -7,8 +7,10 @@ fsh, the Parley shell, in a browser. A war for Tomcat 10.1 or later: a login pag
   file system, its environment is empty, and `connect` can't reach the server's disk (see
   `HostedSettings` in parley-fsh). Users `connect` to other file systems (ftp, sftp, webdav ...).
 - Users log in with parley-iam (`UserRegistry`); a user needs the `shell` permission.
-- The users file is a `FileUserRegistry` file: the `parley.fsh.web.users` context parameter, the
-  system property of that name, or `~/.parley/fsh-web/users.txt`.
+- The user registry is the class named by `parley.iam.registry` (the environment, a system property or the mail suite's
+  settings files), made with its no-argument constructor and initialized with the prefix `parley.fsh.web`. For a users file
+  (`FileUserRegistry`) the file is `parley.fsh.web.file` (the `parley.fsh.web.users` context parameter or system property gives
+  it), else `parley.iam.registry.file`. With no registry named, or one that can't be made, the application doesn't start.
 - Logins: header `X-Fsh-Web` and a same-origin check, a lock after 5 failures from an address;
   the session cookie is HttpOnly and SameSite=Strict; the WebSocket needs the session, the page's
   origin and the session's CSRF token.

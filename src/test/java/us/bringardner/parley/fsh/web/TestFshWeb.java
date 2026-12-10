@@ -825,7 +825,7 @@ public class TestFshWeb {
 					+ "nor@a.test , pw , admin\n"
 					+ "evil@a.test , pw , admin , userRoot=/../\n");
 			Files.writeString(base.resolve("mail.properties"),
-					"parley.mail.root=" + store + "\nparley.mail.users=" + base.resolve("users.txt")
+					"parley.mail.root=" + store + "\nparley.iam.registry=us.bringardner.parley.net.server.FileUserRegistry\nparley.iam.registry.file=" + base.resolve("users.txt")
 					+ "\nparley.mail.ftp.root=ftp\nparley.mail.ftp.loginPermission=admin\n");
 			tomcat = new Tomcat();
 			tomcat.setBaseDir(base.toString());

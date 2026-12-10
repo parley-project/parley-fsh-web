@@ -52,11 +52,11 @@ public class TestMailStore {
 
 	@Test
 	public void aLaterFileWinsAndTheFtpFolderComesFromTheSettings() throws Exception {
-		MailStore s = store("parley.mail.root=" + new File(temp, "mail") + "\nparley.mail.ftp.root=one\nparley.mail.users=/u1\n",
+		MailStore s = store("parley.mail.root=" + new File(temp, "mail") + "\nparley.mail.ftp.root=one\nparley.iam.registry.file=/u1\n",
 				"parley.mail.ftp.root=two\nparley.mail.ftp.loginPermission=admin\n");
 		assertEquals(new File(temp, "mail/two").getCanonicalPath(), s.ftpFolder().getCanonicalPath());
 		assertEquals("admin", s.loginPermission());
-		assertEquals("/u1", s.usersFile());
+		assertEquals("/u1", s.registryFile());
 	}
 
 	@Test
@@ -85,7 +85,7 @@ public class TestMailStore {
 
 	@Test
 	public void settingsThatNameNoStoreOrNoFileAreRefused() throws Exception {
-		assertThrows(IOException.class, () -> store("parley.mail.users=/x\n", null));
+		assertThrows(IOException.class, () -> store("parley.iam.registry.file=/x\n", null));
 		assertThrows(IOException.class, () -> MailStore.read(List.of(FileSource.of(new File(temp, "none.properties")))));
 	}
 }

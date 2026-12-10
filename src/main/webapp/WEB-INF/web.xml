@@ -6,7 +6,7 @@
 
 	<display-name>Parley fsh Web</display-name>
 
-	<!-- The users file (FileUserRegistry format). Empty: the parley.fsh.web.users system property, or ~/.parley/fsh-web/users.txt.
+	<!-- The users file of a file registry (parley.iam.registry names the class). Empty: the parley.fsh.web.users system property, else parley.iam.registry.file.
 	     A user needs the "shell" permission to open a shell. -->
 	<context-param>
 		<param-name>parley.fsh.web.users</param-name>

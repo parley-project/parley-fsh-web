@@ -15,7 +15,7 @@ import us.bringardner.parley.files.FileSourceFactory;
  * The mail suite's store, as the shell uses it: the shell finds it the way the suite's servers and its admin
  * do, from the suite's settings files ({@code parley.mail.dataStore}, a path or a {@code filesource:} URL, and
  * {@code parley.mail.root}, a path inside it or a URL of its own), and takes the suite's other settings it
- * follows from the same files: the users file ({@code parley.mail.users}), the FTP server's folder in the
+ * follows from the same files: the user registry ({@code parley.iam.registry}), the FTP server's folder in the
  * store ({@code parley.mail.ftp.root}, default {@value #DEFAULT_FTP_FOLDER}) and the permission a user needs to
  * log in ({@code parley.mail.ftp.loginPermission}).
  * <p>
@@ -29,7 +29,8 @@ final class MailStore {
 	static final String DEFAULT_SETTINGS = "/etc/parley/parley-mail.properties";
 	static final String DATA_STORE = "parley.mail.dataStore";
 	static final String ROOT = "parley.mail.root";
-	static final String USERS = "parley.mail.users";
+	static final String REGISTRY = "parley.iam.registry";
+	static final String REGISTRY_FILE = "parley.iam.registry.file";
 	static final String FTP_ROOT = "parley.mail.ftp.root";
 	static final String FTP_PRIMARY_ROOT = "parley.mail.ftp.primaryRoot";
 	static final String FTP_DOMAIN_ROOT = "parley.mail.ftp.domainRoot";
@@ -84,17 +85,14 @@ final class MailStore {
 		return v == null || v.trim().isEmpty() ? null : v.trim();
 	}
 
-	/** the suite's users file, as the suite names it, or null */
-	String usersFile() {
-		return get(USERS);
+	/** the class of the suite's user registry, as the suite names it, or null */
+	String registryClass() {
+		return get(REGISTRY);
 	}
 
-	FileSource users() throws IOException {
-		String u = usersFile();
-		if( u == null ) {
-			throw new IOException("The mail settings name no users file (" + USERS + ")");
-		}
-		return fileOf(u);
+	/** the suite's users file ({@code parley.iam.registry.file}), or null */
+	String registryFile() {
+		return get(REGISTRY_FILE);
 	}
 
 	/** the permission a user needs to log in to the FTP server, or null for none */
