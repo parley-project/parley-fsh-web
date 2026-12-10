@@ -6,7 +6,6 @@ import java.util.Collections;
 import java.util.List;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ParleyPrincipal;
-import us.bringardner.parley.iam.PermissionManager;
 
 import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.Requester;
@@ -82,17 +81,16 @@ final class ServerAccess implements Serializable {
 	 */
 	static ServerAccess ofGranted(UserRegistry registry, ParleyPrincipal user, List<String> offered) {
 		java.util.Set<String> given = new java.util.HashSet<>();
-		if( registry instanceof PermissionManager ) {
-			try {
-				for(ParleyPermission p : ((PermissionManager) registry).findGrants(user)) {
-					if( p.getResourceId() == null ) {
-						given.add(p.getName());
-					}
+		try {
+			// (a registry that keeps no grants answers none: no access to the disk)
+			for(ParleyPermission p : registry.findGrants(user)) {
+				if( p.getResourceId() == null ) {
+					given.add(p.getName());
 				}
-			} catch (Exception e) {
-				// (the registry can't say now: no access to the disk)
-				given.clear();
 			}
+		} catch (Exception e) {
+			// (the registry can't say now: no access to the disk)
+			given.clear();
 		}
 		List<Folder> folders = new ArrayList<>();
 		for(String path : offered) {
