@@ -213,10 +213,12 @@
 
 	// (the page still works, in its own colours, if the look's files are not there)
 	(typeof ParleyLook === 'undefined' ? { init: function () { return Promise.resolve(); }, button: function () { return document.createTextNode(''); } } : ParleyLook).init({
+		// the terminal has its own Font setting (a fixed grid needs fixed-width fonts), so the look's Fixed-width font is left out
+		fixedFont: false,
 		settings: [
-			{ key: 'fontSize', label: 'Font size', type: 'number', min: 8, max: 32, step: 1, default: 14,
+			{ key: 'fontSize', label: 'Terminal font size', type: 'number', min: 8, max: 32, step: 1, default: 14,
 				apply: function (value) { fontSize = value; lookChanged(); } },
-			{ key: 'fontFamily', label: 'Font', type: 'choice', default: 'default',
+			{ key: 'fontFamily', label: 'Terminal font', type: 'choice', default: 'default',
 				options: [{ value: 'default', label: 'System monospace' }, { value: 'menlo', label: 'Menlo' }, { value: 'consolas', label: 'Consolas' },
 					{ value: 'dejavu', label: 'DejaVu Sans Mono' }, { value: 'courier', label: 'Courier New' }, { value: 'lucida', label: 'Lucida Console' }],
 				apply: function (value) { fontFamily = FONTS[value] || FONTS['default']; lookChanged(); } },

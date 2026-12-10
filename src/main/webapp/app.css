@@ -1,4 +1,4 @@
-html, body { height: 100%; margin: 0; font-family: system-ui, sans-serif; }
+html, body { height: 100%; margin: 0; font-family: var(--look-font, system-ui, sans-serif); }
 #login { max-width: 22em; margin: 12vh auto; display: grid; gap: .8em; }
 #login[hidden], #shell[hidden] { display: none; }
 #login label { display: grid; gap: .25em; }
