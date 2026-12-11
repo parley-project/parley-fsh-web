@@ -39,6 +39,8 @@ import jakarta.websocket.Session;
 import jakarta.websocket.WebSocketContainer;
 
 import us.bringardner.parley.iam.ParleyPrincipal;
+import us.bringardner.parley.iam.PrincipalChanges;
+import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.iam.registry.BasicUserRegistry;
 
@@ -63,11 +65,13 @@ public class TestFshWeb {
 	@BeforeEach
 	void start() throws Exception {
 		BasicUserRegistry registry = new BasicUserRegistry(1000);
-		ParleyPrincipal ann = registry.createUser("ann");
-		registry.setPassword(ann, "secret".toCharArray());
-		registry.grant(ann, new BasicParleyPermission("shell", null));
-		ParleyPrincipal bob = registry.createUser("bob");
-		registry.setPassword(bob, "secret".toCharArray());
+		PrincipalChanges users = new PrincipalChanges();
+		for (String name : new String[] { "ann", "bob", "carol", "dave" }) {
+			users.createUser(name).setPassword(name, "secret".toCharArray());
+		}
+		users.grant("ann", new BasicParleyPermission("shell", null));
+		users.grant("carol", new BasicParleyPermission("shell", null));
+		users.grant("dave", new BasicParleyPermission("shell", null));
 		base = Files.createTempDirectory("fshweb");
 		// (folders of the server: one a user may change, one only read, and the disk's top for an admin)
 		serverRw = Files.createDirectory(base.resolve("srv-rw"));
@@ -75,15 +79,10 @@ public class TestFshWeb {
 		Files.writeString(serverRw.resolve("rw.txt"), "in-rw");
 		Files.writeString(serverRo.resolve("ro.txt"), "in-ro");
 		Files.writeString(base.resolve("secret.txt"), "TOP-SECRET-OF-THE-SERVER");
-		ParleyPrincipal carol = registry.createUser("carol");
-		registry.setPassword(carol, "secret".toCharArray());
-		registry.grant(carol, new BasicParleyPermission("shell", null));
-		registry.grant(carol, new BasicParleyPermission("shell.localdisk:" + serverRw + ":rw", null));
-		registry.grant(carol, new BasicParleyPermission("shell.localdisk:" + serverRo + ":ro", null));
-		ParleyPrincipal dave = registry.createUser("dave");
-		registry.setPassword(dave, "secret".toCharArray());
-		registry.grant(dave, new BasicParleyPermission("shell", null));
-		registry.grant(dave, new BasicParleyPermission("shell.localdisk.all", null));
+		users.grant("carol", new BasicParleyPermission("shell.localdisk:" + serverRw + ":rw", null));
+		users.grant("carol", new BasicParleyPermission("shell.localdisk:" + serverRo + ":ro", null));
+		users.grant("dave", new BasicParleyPermission("shell.localdisk.all", null));
+		assertTrue(registry.apply(UserRegistry.SUPER_USER, users));
 
 		tomcat = new Tomcat();
 		tomcat.setBaseDir(base.toString());
