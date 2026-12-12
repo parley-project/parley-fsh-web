@@ -16,6 +16,7 @@ import jakarta.websocket.server.ServerEndpointConfig;
 import us.bringardner.fsh.Console;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.iam.UserRegistry;
+import us.bringardner.parley.mail.store.FtpArea;
 
 /**
  * Starts the application: the users, the open shells and the WebSocket endpoint.
@@ -26,6 +27,9 @@ import us.bringardner.parley.iam.UserRegistry;
  * @author Tony Bringardner
  */
 public class FshWebListener implements ServletContextListener, HttpSessionListener {
+
+	/** context parameter (or system property): the mail suite's settings files, comma separated, a later file wins */
+	static final String MAIL_SETTINGS_PARAM = "parley.fsh.web.mailSettings";
 
 	/** servlet context attribute: the {@link UserRegistry} that logs users in */
 	public static final String REGISTRY = "parley.fsh.web.registry";
@@ -56,7 +60,7 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 		ctx.getSessionCookieConfig().setHttpOnly(true);
 		ctx.getSessionCookieConfig().setAttribute("SameSite", "Strict");
 
-		MailStore mail = mailStore(ctx);
+		FtpArea mail = mailStore(ctx);
 		if( ctx.getAttribute(REGISTRY) == null ) {
 			ctx.setAttribute(REGISTRY, loadRegistry(ctx, mail));
 		}
@@ -75,7 +79,7 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 			}
 		}
 		ctx.setAttribute(ORIGINS, origins);
-		MailStore store = mail;
+		FtpArea store = mail;
 		ctx.setAttribute(SETTINGS, new ShellSettings(store == null ? homeFolder(ctx) : null, longParam(ctx, ShellSettings.QUOTA_PARAM, ShellSettings.DEFAULT_QUOTA_MB)*1024*1024, store));
 		List<String> offered = new ArrayList<>();
 		String paths = ctx.getInitParameter(ShellSettings.PATHS_PARAM);
@@ -109,10 +113,10 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 	 * parley.fsh.web.mailSettings, comma separated, a later file wins); null for a shell with a folder of its own.
 	 * A store that is named and can't be read stops the application: a shell never starts with another layout.
 	 */
-	private static MailStore mailStore(ServletContext ctx) {
-		String names = ctx.getInitParameter(MailStore.SETTINGS_PARAM);
+	private static FtpArea mailStore(ServletContext ctx) {
+		String names = ctx.getInitParameter(FshWebListener.MAIL_SETTINGS_PARAM);
 		if( names == null || names.trim().isEmpty() ) {
-			names = System.getProperty(MailStore.SETTINGS_PARAM);
+			names = System.getProperty(FshWebListener.MAIL_SETTINGS_PARAM);
 		}
 		if( names == null || names.trim().isEmpty() ) {
 			return null;
@@ -124,7 +128,7 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 					files.add(FileSource.of(n.trim()));
 				}
 			}
-			return MailStore.read(files);
+			return FtpArea.read(files);
 		} catch (IOException | RuntimeException e) {
 			ctx.log("fsh-web: can't read the mail settings " + names + ": " + e.getMessage());
 			throw new IllegalStateException("fsh-web: can't read the mail settings " + names + ": " + e.getMessage(), e);
@@ -169,7 +173,7 @@ public class FshWebListener implements ServletContextListener, HttpSessionListen
 	 * {@value #USERS_PARAM} context parameter or system property gives it), else {@code parley.iam.registry.file}.
 	 * A registry that isn't named or can't be made stops the application: nobody can log in to a shell that has none.
 	 */
-	private UserRegistry loadRegistry(ServletContext ctx, MailStore mail) {
+	private UserRegistry loadRegistry(ServletContext ctx, FtpArea mail) {
 		String file = ctx.getInitParameter(USERS_PARAM);
 		if( file == null || file.trim().isEmpty() ) {
 			file = System.getProperty(USERS_PARAM);

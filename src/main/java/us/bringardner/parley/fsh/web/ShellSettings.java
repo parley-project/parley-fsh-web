@@ -8,6 +8,7 @@ import java.util.Set;
 import us.bringardner.fsh.HostedSettings;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.tree.ConfinedFileSourceFactory;
+import us.bringardner.parley.mail.store.FtpArea;
 
 /**
  * What a user's shell is made of: a folder of the user's own that is the shell's / (it is kept between
@@ -23,7 +24,7 @@ final class ShellSettings {
 
 	private final FileSource home;
 	private final long quotaBytes;
-	private final MailStore store;
+	private final FtpArea store;
 
 	/** @param home the folder the user folders are made in; quotaBytes: the most a user folder may hold, 0 for no limit */
 	ShellSettings(FileSource home, long quotaBytes) {
@@ -33,7 +34,7 @@ final class ShellSettings {
 	/**
 	 * @param store when not null, the files are the mail store's: / is the user's folder of the FTP area, ~ is the user's own folder in it (no size limit), and home isn't used
 	 */
-	ShellSettings(FileSource home, long quotaBytes, MailStore store) {
+	ShellSettings(FileSource home, long quotaBytes, FtpArea store) {
 		this.home = home;
 		this.quotaBytes = Math.max(0, quotaBytes);
 		this.store = store;
@@ -82,12 +83,12 @@ final class ShellSettings {
 				.env("TERM", "xterm-256color");
 		if( store != null ) {
 			if( access.userRoot == null ) {
-				throw new IOException(user + " has no " + MailStore.USER_ROOT + ": the shell has no files for the user");
+				throw new IOException(user + " has no " + FtpArea.USER_ROOT + ": the shell has no files for the user");
 			}
 			// / is the FTP area at the user's root (a limit, as the FTP server's), no size limit of its own; ~ is /DOMAIN/NAME in it
 			FileSource area = store.filesOf(access.userRoot);
-			String below = MailStore.homeBelow(access.userRoot, store.homePath(user));
-			FileSource mine = below == null ? area : MailStore.child(area, below);
+			String below = FtpArea.homeBelow(access.userRoot, store.homePath(user));
+			FileSource mine = below == null ? area : FtpArea.child(area, below);
 			if( mine == null ) {
 				throw new IOException("The home of " + user + " is not a folder of the FTP area");
 			}

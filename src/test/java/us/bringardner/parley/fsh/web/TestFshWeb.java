@@ -43,6 +43,7 @@ import us.bringardner.parley.iam.PrincipalChanges;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.iam.registry.BasicUserRegistry;
+import us.bringardner.parley.mail.store.FtpArea;
 
 /**
  * The web application in an embedded Tomcat: logins, the WebSocket's checks, and a shell on it.
@@ -832,7 +833,7 @@ public class TestFshWeb {
 			tomcat.getConnector();
 			Context ctx = tomcat.addContext("", base.toString());
 			web = ctx;
-			ctx.addParameter(MailStore.SETTINGS_PARAM, base.resolve("mail.properties").toString());
+			ctx.addParameter(FshWebListener.MAIL_SETTINGS_PARAM, base.resolve("mail.properties").toString());
 			ctx.addParameter(ShellSettings.PATHS_PARAM, serverRw.toString());
 			ctx.addApplicationListener("org.apache.tomcat.websocket.server.WsContextListener");
 			ctx.addApplicationListener(FshWebListener.class.getName());

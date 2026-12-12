@@ -20,6 +20,7 @@ import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.credential.PasswordCredential;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
+import us.bringardner.parley.mail.store.FtpArea;
 
 /**
  * Login, logout and who is logged in:
@@ -139,9 +140,9 @@ public class AuthServlet extends HttpServlet {
 				}
 				if( problem == null && ((ShellSettings) getServletContext().getAttribute(FshWebListener.SETTINGS)).storeBacked() ) {
 					// the user's files are the FTP area at the user's root, as the FTP server gives it: a user without one has no files
-					Object root = result.getPrincipal().getAttribute(MailStore.USER_ROOT);
-					if( root == null || root.toString().trim().isEmpty() || !MailStore.usableRoot(root.toString()) ) {
-						getServletContext().log("fsh-web: " + result.getPrincipal().getName() + " has no usable " + MailStore.USER_ROOT + ": login refused");
+					Object root = result.getPrincipal().getAttribute(FtpArea.USER_ROOT);
+					if( root == null || root.toString().trim().isEmpty() || !FtpArea.usableRoot(root.toString()) ) {
+						getServletContext().log("fsh-web: " + result.getPrincipal().getName() + " has no usable " + FtpArea.USER_ROOT + ": login refused");
 						problem = "refused";
 					} else {
 						userRoot = root.toString();
